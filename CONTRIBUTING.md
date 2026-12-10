@@ -63,10 +63,16 @@ bunx prettier@3.6.2 --check watch-pr/settle.ts watch-pr/settle.test.ts watch-pr/
 
 Upstream's scripts are not Prettier output, so the format check covers the port's own TypeScript only.
 
-If you touched the installer (`tools/install.mjs` or `tools/install/`), also run its end-to-end test. It needs the `claude` and `codex` CLIs, runs in a throwaway `HOME`, and takes a few minutes. Its Kiro case runs when `kiro-cli` is on PATH:
+If you touched the installer (`tools/install.mjs` or `tools/install/`), also run its end-to-end test. It needs the `claude` and `codex` CLIs, runs in a throwaway `HOME`, and takes a few minutes. Its Kiro suite runs when `kiro-cli` is on PATH, and its Pi suite when `pi` is:
 
 ```shell
 T3_PSTACK_E2E=1 GIT_CONFIG_GLOBAL=/dev/null bun test tests/install-e2e.test.mjs --timeout 300000
+```
+
+If you touched the Pi package (`plugins/pstack/pi/index.ts`, the `pi` key in `package.json`, or `tools/install/pi.mjs`), run its end-to-end test too. It runs the real `pi` on PATH in a temporary agent dir, against a provider the test serves itself, so it needs no network and no model:
+
+```shell
+T3_PSTACK_E2E=1 GIT_CONFIG_GLOBAL=/dev/null bun test tests/pi-e2e.test.mjs --timeout 120000
 ```
 
 If you touched OpenCode's plugin or target (`plugins/pstack/hooks/opencode.mjs` or `tools/install/opencode.mjs`), run its end-to-end test too. It runs the real `opencode` on PATH and each binary that `T3_PSTACK_OPENCODE` lists, so name a binary of the other major there. With `T3_PSTACK_T3` naming a `t3` binary, or `t3` on PATH, it also starts a throwaway T3 server and a real T3 thread on each binary, and fails when T3 no longer sends the `## T3 Code orchestration` heading the plugin gates on:
@@ -111,4 +117,4 @@ Versions follow semantic versioning, and each sync of Lauren's pstack is its own
 
 ## Reporting bugs
 
-Include the t3-pstack version, the T3 Code version, the host (Claude Code, Codex, Antigravity, Kiro, OpenCode, or Devin) and its version, and the reproduction steps.
+Include the t3-pstack version, the T3 Code version, the host (Claude Code, Codex, Antigravity, Kiro, OpenCode, Pi, or Devin) and its version, and the reproduction steps.
