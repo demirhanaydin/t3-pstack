@@ -1505,20 +1505,25 @@ describe("Pi", () => {
     expect(piPackageSource(github)).toBe("git:github.com/chhoumann/t3-pstack");
     expect(piPackageSource(parseSource("https://github.com/chhoumann/t3-pstack", "/home/u"))).toBe("https://github.com/chhoumann/t3-pstack");
     expect(piPackageSource(parseSource("https://gitlab.com/x/t3-pstack.git", "/home/u"))).toBe("https://gitlab.com/x/t3-pstack.git");
+    // Pi reads `user@host:path` alone as a local path, so it goes behind Pi's `git:` prefix.
+    expect(piPackageSource(parseSource("git@github.com:chhoumann/t3-pstack", "/home/u"))).toBe("git:git@github.com:chhoumann/t3-pstack");
     expect(piPackageSource(local)).toBe(checkout);
   });
 
   test("reads an entry as Pi does, with the key and label parseSource gives its source", () => {
     const ours = { kind: "git", host: "github.com", path: "chhoumann/t3-pstack", name: "t3-pstack", key: github.key, label: "chhoumann/t3-pstack" };
-    for (const arg of ["git:github.com/chhoumann/t3-pstack", "https://github.com/chhoumann/t3-pstack.git", "git:git@github.com:chhoumann/t3-pstack.git", "ssh://git@github.com/chhoumann/t3-pstack"]) {
+    for (const arg of ["git:github.com/chhoumann/t3-pstack", "git:github.com:chhoumann/t3-pstack", "https://github.com/chhoumann/t3-pstack.git", "git:git@github.com:chhoumann/t3-pstack.git", "ssh://git@github.com/chhoumann/t3-pstack"]) {
       expect(piEntry(arg)).toEqual({ ...ours, arg });
     }
-    // Pi knows a pinned repository by its owner and repo alone.
-    expect(piEntry("git:github.com/chhoumann/t3-pstack@v2.11.0")).toEqual({ ...ours, ref: "v2.11.0", arg: "git:github.com/chhoumann/t3-pstack@v2.11.0" });
-    const gitlab = parseSource("https://gitlab.com/x/t3-pstack.git", "/home/u");
-    expect(piEntry("https://gitlab.com/x/t3-pstack.git")).toEqual({ kind: "git", host: "gitlab.com", path: "x/t3-pstack", name: "t3-pstack", key: gitlab.key, label: gitlab.arg, arg: gitlab.arg });
-    expect(piEntry("ssh://git@gitlab.com/x/t3-pstack.git@v1")).toMatchObject({ host: "gitlab.com", path: "x/t3-pstack", ref: "v1" });
-    expect(piEntry("git:gitlab.com/x/t3-pstack@v1")).toMatchObject({ kind: "git", host: "gitlab.com", path: "x/t3-pstack", ref: "v1", key: "git:git:gitlab.com/x/t3-pstack@v1" });
+    // Pi knows a pinned repository by its owner and repo alone, whatever way the source was written.
+    for (const arg of ["git:github.com/chhoumann/t3-pstack@v2.11.0", "git:git@github.com:chhoumann/t3-pstack@v2.11.0"]) {
+      expect(piEntry(arg)).toEqual({ ...ours, ref: "v2.11.0", arg });
+    }
+    // On any other host Pi still knows a package by its host, owner, and repo alone.
+    const gitlab = { kind: "git", host: "gitlab.com", path: "x/t3-pstack", name: "t3-pstack", key: "git:gitlab.com/x/t3-pstack" };
+    for (const arg of ["https://gitlab.com/x/t3-pstack.git", "ssh://git@gitlab.com/x/t3-pstack.git@v1", "git:gitlab.com/x/t3-pstack@v1"]) {
+      expect(piEntry(arg)).toMatchObject({ ...gitlab, ...(arg.endsWith("@v1") ? { ref: "v1" } : {}), arg });
+    }
     expect(piEntry("npm:@poteto/pstack@1.2.3")).toEqual({ kind: "npm", name: "@poteto/pstack", key: "npm:@poteto/pstack", label: "npm:@poteto/pstack@1.2.3", arg: "npm:@poteto/pstack@1.2.3" });
     // Pi writes a local package as a path relative to the agent dir, and expands a leading `~` itself.
     expect(piEntry("../../pkg")).toEqual({ kind: "local", path: "/home/u/pkg", key: "local:/home/u/pkg", label: "/home/u/pkg", arg: "../../pkg" });
@@ -1540,6 +1545,7 @@ describe("Pi", () => {
     for (const [arg, ours] of [
       ["git:github.com/chhoumann/t3-pstack", true],
       ["git:github.com/someone/t3-pstack@v1", true],
+      ["git:github.com/someone/T3-PSTACK", true],
       ["git:gitlab.com/x/t3-pstack", true],
       ["https://gitlab.com/x/t3-pstack.git", true],
       [checkout, true],
@@ -1623,6 +1629,28 @@ describe("Pi", () => {
     });
     const fork = parseSource("someone/t3-pstack", "/home/u");
     expect(doctorPi(home, { ...piContext, source: fork, trusted: new Set([fork.key]) })[0]).toEqual({ name: "package", ok: true, detail: "someone/t3-pstack" });
+  });
+
+  // Pi reads `user@host:path` alone as a local path, and knows a package by its host, owner, and repo alone.
+  test("trusts this run's source under each of Pi's spellings, so install adds nothing over a pinned or `git:`-prefixed entry of it and doctor passes", () => {
+    const scp = parseSource("git@github.com:chhoumann/t3-pstack", "/home/u");
+    const home = piHome();
+    const fromScp = { ...piContext, source: scp, trusted: new Set([github.key, scp.key]) };
+    expect(installPi(home, fromScp)).toEqual([`added git:git@github.com:chhoumann/t3-pstack to ${settingsOf(home)}`, "Pi loads it when a session next starts"]);
+    expect(installPi(home, fromScp)).toEqual([]);
+    expect(doctorPi(home, fromScp)[0]).toEqual({ name: "package", ok: true, detail: "chhoumann/t3-pstack" });
+
+    const url = parseSource("https://gitlab.com/x/t3-pstack.git", "/home/u");
+    const pinned = piHome();
+    const fromUrl = { ...piContext, source: url, trusted: new Set([github.key, url.key]) };
+    writeJson(settingsOf(pinned), { packages: ["git:gitlab.com/x/t3-pstack@v1"] });
+    const before = readFileSync(settingsOf(pinned), "utf8");
+    expect(installPi(pinned, fromUrl)).toEqual([]);
+    expect(readFileSync(settingsOf(pinned), "utf8")).toBe(before);
+    expect(doctorPi(pinned, fromUrl)).toEqual([
+      { name: "package", ok: true, detail: "git:gitlab.com/x/t3-pstack@v1" },
+      { name: "installed", ok: true, detail: "git:gitlab.com/x/t3-pstack@v1: Pi installs the package at its next start" },
+    ]);
   });
 
   test("leaves a settings.json that does not parse as it is, and the run fails naming the file", () => {

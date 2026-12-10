@@ -27,11 +27,14 @@ const HOSTED = /^(github|gitlab|bitbucket)\.(com|org)$/i;
 
 // The string Pi records for a source, as `pi install` writes it into
 // settings.json: a GitHub repository in Pi's own spelling when it was given as
-// `owner/repo`, a Git URL as it was given, and a local directory by its path.
+// `owner/repo`, a URL with a scheme as it was given, and a local directory by
+// its path.
 export function piPackageSource(source) {
   if (source.local) return source.local;
   // parseSource keeps a repository given by URL as the URL in its label.
-  return source.repo && source.label === source.repo ? `git:github.com/${source.repo}` : source.arg;
+  if (source.repo && source.label === source.repo) return `git:github.com/${source.repo}`;
+  // Pi reads `user@host:path` alone as a local path (dist/utils/paths.js isLocalPath), so that form goes behind its `git:` prefix.
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(source.arg) ? source.arg : `git:${source.arg}`;
 }
 
 // `repo`, a source without its ref, and `ref`, as Pi splits them
@@ -72,10 +75,17 @@ function gitSource(text) {
     host = hostname;
     path = pathname.replace(/^\/+/, "");
   } else {
+    // `host/owner/repo`, or `host:owner/repo`, which Pi's parseGitUrl reads the same way.
     const slash = repo.indexOf("/");
-    if (slash < 0) return undefined;
-    host = repo.slice(0, slash);
-    path = repo.slice(slash + 1);
+    const colon = repo.indexOf(":");
+    if (colon !== -1 && (slash === -1 || colon < slash)) {
+      host = repo.slice(0, colon);
+      path = repo.slice(colon + 1);
+    } else {
+      if (slash < 0) return undefined;
+      host = repo.slice(0, slash);
+      path = repo.slice(slash + 1);
+    }
     // A host with no dot is the start of a relative path, which Pi reads as local.
     if (!host.includes(".") && host !== "localhost") return undefined;
   }
@@ -97,10 +107,12 @@ const packageName = (dir) => {
 // The source of one entry of settings.json's `packages`, as Pi reads it
 // (dist/core/package-manager.js parseSource): `npm:<spec>`, a Git source, or a
 // local path, which a relative spelling resolves from the agent dir and a
-// leading `~` from `home` (docs/packages.md). `key` and `label` are the shape
-// parseSource in common.mjs returns, so a trusted set compares. `arg` is the
-// entry as written, which `pi remove` takes. Returns undefined for an entry
-// with no source it can read.
+// leading `~` from `home` (docs/packages.md). A GitHub entry carries the key
+// parseSource in common.mjs gives a GitHub source. Any other Git entry is keyed
+// by its host, owner, and repo, which is all Pi knows a package by, and
+// runSource keys this run's source the same way. `arg` is the entry as written,
+// which `pi remove` takes. Returns undefined for an entry with no source it can
+// read.
 export function parsePiPackage(entry, agentDir, home) {
   const arg = typeof entry === "string" ? entry : typeof entry?.source === "string" ? entry.source : undefined;
   if (arg === undefined || !arg.trim()) return undefined;
@@ -112,18 +124,20 @@ export function parsePiPackage(entry, agentDir, home) {
   if (NOT_A_PATH.test(text)) {
     const source = gitSource(text);
     if (!source) return undefined;
-    // Pi knows a GitHub repository by its owner and repo alone, however it was
-    // written and whatever ref it pins, as parseSource's GitHub forms do.
+    // Pi knows a Git package by its host, owner, and repo alone, however it was
+    // written and whatever ref it pins. A GitHub one keys as parseSource keys it.
     const onGithub = source.host === "github.com";
-    return { ...source, key: onGithub ? github(source.path).key : `git:${text}`, label: onGithub ? source.path : text, arg };
+    return { ...source, key: onGithub ? github(source.path).key : `git:${source.host}/${source.path}`, label: onGithub ? source.path : text, arg };
   }
   const dir = resolve(agentDir, expandHome(text, home));
   return { kind: "local", path: dir, ...directory(dir), arg };
 }
 
 // The names a source gives its package: a repository's, a local directory's own
-// name and the `name` in its package.json, or an npm package's.
-const names = (source) => (source.kind === "local" ? [basename(source.path), packageName(source.path)].filter(Boolean) : [source.name]);
+// name and the `name` in its package.json, or an npm package's. GitHub names a
+// repository without regard to case.
+const names = (source) =>
+  source.kind === "local" ? [basename(source.path), packageName(source.path)].filter(Boolean) : [source.host === "github.com" ? source.name.toLowerCase() : source.name];
 
 // Whether a package is this plugin, whatever spelling or ref its source
 // carries. An npm package of the same name is not, since no installer adds it.
@@ -148,11 +162,20 @@ const entriesOf = (settings, home) =>
 // this run trusts, which a local directory of any name may be.
 const oursAmong = (entries, trusted) => entries.filter(({ source }) => isT3Pstack(source) || trusted.has(source.key));
 
+// This run's source as Pi names it, so an entry of it counts as trusted under
+// each of Pi's spellings and whatever ref it pins.
+function runSource(source) {
+  const parsed = parsePiPackage(piPackageSource(source), source.local ?? "/", homedir());
+  return { ...source, key: parsed.key, label: parsed.label };
+}
+
+const trustedKeys = (source, trusted) => new Set([...trusted, runSource(source).key]);
+
 export function installPi(home, { source, trusted }) {
   const { settings } = readSettings(home);
   // A run never switches a source and never adds a second entry, so an entry
   // of this plugin from any source leaves the file alone, and doctor names it.
-  if (oursAmong(entriesOf(settings, home), trusted).length) return [];
+  if (oursAmong(entriesOf(settings, home), trustedKeys(source, trusted)).length) return [];
   const added = piPackageSource(source);
   mkdirSync(home.dir, { recursive: true });
   // Pi writes the file as two-space JSON with no final newline (dist/core/settings-manager.js).
@@ -199,17 +222,18 @@ function installedCheck(home, source, { version, hint }) {
 
 export function doctorPi(home, { source, trusted, hint, version }) {
   const { settings } = readSettings(home);
+  const keys = trustedKeys(source, trusted);
   const entries = entriesOf(settings, home);
-  const ours = oursAmong(entries, trusted);
+  const ours = oursAmong(entries, keys);
   const sources = ours.map(({ source: at }) => at);
   // A switch takes away the entries this run does not trust, or else every
   // entry of this plugin when they name a source that is not this run's.
-  const untrusted = sources.filter((at) => !trusted.has(at.key));
+  const untrusted = sources.filter((at) => !keys.has(at.key));
   const remove = removeEach(home, untrusted.length ? untrusted : sources);
   const others = entries.filter(({ source: at }) => at !== ours[0]?.source && names(at).some((name) => PSTACK.has(name)));
   return [
     ...(home.ignored ? [ignoredCheck(home.ignored, hint)] : []),
-    marketplaceCheck(sources, { source, trusted }, remove, "package"),
+    marketplaceCheck(sources, { source: runSource(source), trusted: keys }, remove, "package"),
     ...(others.length
       ? [
           check(
