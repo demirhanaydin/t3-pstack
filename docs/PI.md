@@ -50,7 +50,8 @@ A Pi package is an ordinary directory with a `pi` key in its `package.json` (sou
 ```json
 "pi": {
   "skills": ["./plugins/pstack/skills"],
-  "extensions": ["./plugins/pstack/pi/index.ts"]
+  "extensions": ["./plugins/pstack/pi/index.ts"],
+  "changelogPath": ""
 }
 ```
 
@@ -59,7 +60,7 @@ A Pi package is an ordinary directory with a `pi` key in its `package.json` (sou
 - **The extension.** `plugins/pstack/pi/index.ts` registers no tool, command, or flag. At a session's first run it runs `sh hooks/session-start.sh pi <plugin root>`, or `session-start.ps1 pi` on Windows, once per process, and puts the text in `sections.t3_pstack`. One rpc process ran two prompts while the sheet's role line changed between them. The second request's section equaled the first, byte for byte (measured, P3).
 - **The hook's `pi` case.** It reads the machine sheet, as the other hosts without a home sheet do, and prints one paragraph after the context that names the plugin root, since Pi has no skill tool and a skill is loaded by the path its entry gives (measured: the paragraph ends with `<plugin root>` is `<checkout>/plugins/pstack`).
 
-Pi 1.8.0 reads a `CHANGELOG.md` at a package's root and shows its new entries after an update (source: `dist/core/package-manager.js` `resolvePackageChangelogPath`). This repository's file is `CHANGES.md`. On a filesystem that folds case, Pi would read it as that changelog. That was not measured, since the host is case-sensitive, and rpc mode shows no changelog.
+Pi 1.8.0 reads a `CHANGELOG.md` at a package's root and shows its new entries after an update, unless the manifest's `changelogPath` is empty (source: `dist/core/package-manager.js` `resolvePackageChangelogPath`). This repository's file is `CHANGES.md`, which a filesystem that folds case would hand to that lookup. So the manifest sets `"changelogPath": ""`, and Pi reads no changelog from this package on any filesystem. rpc mode shows no changelog either way.
 
 ## 3. Skills, names, and collisions
 
@@ -114,7 +115,7 @@ The same file's suite in `tests/install-e2e.test.mjs` runs the installer into an
 - Windows. The extension's PowerShell branch and the `pi` case of `session-start.ps1` run only in CI's Windows job (`tests/session-hook-windows.test.mjs`), and no Windows host ran Pi itself. On Linux, `tests/pi-extension.test.mjs` checks the arguments the extension hands `powershell.exe` against a stand-in.
 - A real model. Every session used the stand-in provider.
 - A Git-installed package in a session. The e2e installs from a local path. The `installed` check's clone paths and the ref behavior come from Pi's source (U1).
-- The name of a Git-installed package's skills (K2), and the changelog Pi would read on a filesystem that folds case.
+- The name of a Git-installed package's skills (K2), and the empty `changelogPath` on a filesystem that folds case.
 - macOS and T3's desktop app.
 - Whether a T3 thread compacts its session in a way that drops the section. The text is one prompt section, as T3's own instructions are, and Pi diffs the sections at each run.
 - A `--agent-dir` inside a Pi instance's `launchArgs`. It overrides `PI_CODING_AGENT_DIR` (source: Pi's `docs/cli.md`), and neither T3's session lookup nor this installer reads it.

@@ -4,7 +4,8 @@
   "version": "2.11.0",
   "pi": {
     "skills": ["./plugins/pstack/skills"],
-    "extensions": ["./plugins/pstack/pi/index.ts"]
+    "extensions": ["./plugins/pstack/pi/index.ts"],
+    "changelogPath": ""
   },
   "description": "The installer and development tooling for t3-pstack, Lauren Tan's pstack rewritten in place for T3 Code. The plugin itself lives in plugins/pstack.",
   "author": {
