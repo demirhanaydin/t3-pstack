@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { hooksFile as antigravityHooksFile } from "../tools/install/antigravity.mjs";
-import { hostCases, t3Env } from "./session-hook-hosts.mjs";
+import { hostCases, piParagraph, t3Env } from "./session-hook-hosts.mjs";
 import { naming, sheetCases, withSheet, writeSheet } from "./session-hook-sheets.mjs";
 
 const pluginRoot = fileURLToPath(new URL("../plugins/pstack/", import.meta.url));
@@ -16,7 +16,8 @@ const mandate = readFileSync(join(pluginRoot, "hooks/session-start-context.md"),
 const antigravityCommand = JSON.parse(antigravityHooksFile("win32"))["t3-pstack"].SessionStart[0].command;
 
 // `env` is the environment T3 or another app hands the host; by default, T3's.
-// The output names the path of whichever sheet was read as `<sheet>`.
+// The output names the path of whichever sheet was read as `<sheet>`, and the
+// fixture's plugin root, which the Pi paragraph names, as `<plugin>`.
 function runHook({ runtime = "codex", arg, sheet, codexHome, homeSheet, machineSheet, context = mandate, host = "cmd", env: hostEnv = t3Env[runtime] } = {}) {
   const fixture = mkdtempSync(join(tmpdir(), "pstack windows hook "));
   try {
@@ -65,7 +66,7 @@ function runHook({ runtime = "codex", arg, sheet, codexHome, homeSheet, machineS
       windowsVerbatimArguments: host === "cmd",
     });
     if (result.error) throw result.error;
-    return { status: result.status, out: sheetPaths.reduce(naming, result.stdout), err: result.stderr };
+    return { status: result.status, out: [...sheetPaths, plugin].reduce(naming, result.stdout), err: result.stderr };
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }
@@ -220,6 +221,32 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows OpenCode Ses
     const does = off ? "injects nothing" : shown.length ? "injects the context and the sheet's lines" : "injects the context";
     test(`${does} when the machine sheet has ${name}`, () => {
       expect(run({ machineSheet: sheet })).toEqual({ status: 0, out: off ? "" : withSheet(openCodeMandate, shown), err: "" });
+    });
+  }
+});
+
+// plugins/pstack/pi/index.ts runs the hook with `pi` on Windows, in a session
+// T3 marked with T3CODE_THREAD_ID. The script finds the plugin root from its
+// own folder, so the paragraph names the fixture's plugin. It reads only the
+// machine sheet, and prints the same text as session-start.sh.
+describe.skipIf(process.platform !== "win32" && !required)("Windows Pi SessionStart hook", () => {
+  const run = (options) => runHook({ arg: "pi", env: t3Env.pi, ...options });
+  // The context, then the paragraph, each line as session-start.sh writes it.
+  const context = `${mandate}\n${piParagraph("<plugin>")}\n`;
+
+  test("injects the shared context and the Pi paragraph, with the plugin root from the script's own folder", () => {
+    expect(run()).toEqual({ status: 0, out: context, err: "" });
+  });
+
+  test("reads the machine sheet and never the Codex home sheet", () => {
+    expect(run({ machineSheet: "session hook: off\n" })).toEqual({ status: 0, out: "", err: "" });
+    expect(run({ sheet: "session hook: off\n" })).toEqual({ status: 0, out: context, err: "" });
+  });
+
+  for (const { name, sheet, off, shown } of sheetCases) {
+    const does = off ? "injects nothing" : shown.length ? "injects the context and the sheet's lines" : "injects the context";
+    test(`${does} when the machine sheet has ${name}`, () => {
+      expect(run({ machineSheet: sheet })).toEqual({ status: 0, out: off ? "" : withSheet(context, shown), err: "" });
     });
   }
 });

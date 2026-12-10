@@ -50,8 +50,16 @@ case "${1:-}" in
     reader="$2/skills/setup-pstack/scripts/read-sheet.sh"
     context="$2/hooks/session-start-context.md"
     ;;
+  pi)
+    # Pi has no session-start hook: plugins/pstack/pi/index.ts passes the
+    # plugin root and adds this text to the system prompt. No released version
+    # read a sheet in a Pi agent dir.
+    home_sheet=
+    reader="$2/skills/setup-pstack/scripts/read-sheet.sh"
+    context="$2/hooks/session-start-context.md"
+    ;;
   *)
-    echo "session-start.sh: unknown runtime '${1:-}' (expected claude, codex, antigravity, devin, kiro, or opencode)" >&2
+    echo "session-start.sh: unknown runtime '${1:-}' (expected claude, codex, antigravity, devin, kiro, opencode, or pi)" >&2
     exit 2
     ;;
 esac
@@ -69,10 +77,11 @@ fi
 # The routing text names T3's tools, so only a session T3 Code started gets it.
 # T3 sets T3CODE_THREAD_ID and CLAUDE_CODE_ENTRYPOINT=t3-code for Claude Code,
 # CODEX_INTERNAL_ORIGINATOR_OVERRIDE for Codex, T3CODE_THREAD_ID and
-# T3_ACP_MCP_ENDPOINT for an ACP agent such as Kiro, and a GEMINI_HOME in its
-# state directory for Antigravity. A plain terminal and another app, such as
-# Orca, set none of them. T3 sets none on OpenCode either, and
-# hooks/opencode.mjs has already found T3's section in the session.
+# T3_ACP_MCP_ENDPOINT for an ACP agent such as Kiro, a GEMINI_HOME in its
+# state directory for Antigravity, and T3CODE_THREAD_ID for a Pi session. A plain
+# terminal and another app, such as Orca, set none of them. T3 sets none on
+# OpenCode either, and hooks/opencode.mjs has already found T3's section in the
+# session.
 t3=false
 if [ "$1" = opencode ] || [ -n "${T3CODE_THREAD_ID:-}" ] || [ -n "${T3_ACP_MCP_ENDPOINT:-}" ] ||
   [ "${CLAUDE_CODE_ENTRYPOINT:-}" = t3-code ] ||
@@ -121,6 +130,15 @@ elif ! $off; then
       "On Kiro, t3-pstack's skills have bare names. \`t3-pstack:<name>\` is the \`<name>\` skill, and \`/t3-pstack:<name>\` is \`/<name>\`. \`<plugin root>\` is \`" \
       "$2" \
       "\`. Kiro reaches each skill through a link, so a skill's path does not lead there. T3's tools come from the \`t3-code\` MCP server, and Kiro can defer MCP tools. Load \`delegate_task\` and each other T3 tool with the tool-loading tool before its first call."
+  fi
+  # Pi loads the plugin as a package and has no skill tool. The package adds
+  # no subagent tool, and T3 shows a delegate_task child as a thread whatever
+  # provider the parent runs on.
+  if [ "$1" = pi ]; then
+    printf '\n%s%s%s\n' \
+      "On Pi, t3-pstack is a Pi package and \`<plugin root>\` is \`" \
+      "$2" \
+      "\`. Pi has no skill tool. To invoke a skill this text names, such as \`poteto-mode\`, find it in the available-skills list and read the SKILL.md at the location it gives. This package adds no subagent tool. Every pstack subagent is \`delegate_task\`, and its child is a T3 thread whatever provider this chat runs on. An \`agent\` tool from another package, such as pstack, starts agents T3 cannot see, so do not use it here."
   fi
   sheet_lines
 fi

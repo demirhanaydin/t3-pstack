@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { agentSkills } from "../tools/generate.mjs";
 import { hooksFile as antigravityHooksFile } from "../tools/install/antigravity.mjs";
 import { hookCommand as kiroHookCommand } from "../tools/install/kiro.mjs";
-import { hostCases, t3Env } from "./session-hook-hosts.mjs";
+import { hostCases, piParagraph, t3Env } from "./session-hook-hosts.mjs";
 import { naming, sheetCases, withSheet, writeSheet } from "./session-hook-sheets.mjs";
 
 const pluginRoot = fileURLToPath(new URL("../plugins/pstack/", import.meta.url));
@@ -26,7 +26,8 @@ const codexManifest = JSON.parse(readFileSync(join(pluginRoot, ".codex-plugin/pl
 // manifest names; Devin loads hooks.json at the plugin root; Antigravity loads
 // the hooks.json the installer writes at its copy's root; Kiro loads the hooks
 // file the installer writes into its home; OpenCode loads hooks/opencode.mjs,
-// which runs the hook as below for a session that holds T3's section.
+// which runs the hook as below for a session that holds T3's section; Pi loads
+// plugins/pstack/pi/index.ts, which runs it as below at a session's first run.
 const sessionStart = Object.fromEntries(
   Object.entries({ claude: "hooks/hooks.json", codex: codexManifest.hooks }).map(([runtime, file]) => [
     runtime,
@@ -42,6 +43,7 @@ const commands = {
   devin: devinHooks.SessionStart?.[0].hooks[0].command,
   kiro: kiroHookCommand(pluginRoot),
   opencode: `sh '${join(pluginRoot, "hooks/session-start.sh")}' opencode '${pluginRoot}'`,
+  pi: `sh '${join(pluginRoot, "hooks/session-start.sh")}' pi '${pluginRoot}'`,
 };
 
 // Antigravity replies in JSON and injects each step's text as a system message.
@@ -64,6 +66,14 @@ const decodeKiro = (out) => {
   for (const text of ["`/t3-pstack:<name>` is `/<name>`", `\`<plugin root>\` is \`${pluginRoot}\``, "`t3-code` MCP server"]) {
     expect(paragraph).toContain(text);
   }
+  return out.slice(0, mandate.length) + out.slice(mandate.length + paragraph.length);
+};
+
+// Pi's paragraph is one line after the mandate, before any sheet lines. Both
+// hook scripts must print the same one (tests/session-hook-hosts.mjs).
+const decodePi = (out) => {
+  const paragraph = `\n${piParagraph(pluginRoot)}\n`;
+  expect(out.slice(mandate.length, mandate.length + paragraph.length)).toBe(paragraph);
   return out.slice(0, mandate.length) + out.slice(mandate.length + paragraph.length);
 };
 
@@ -121,6 +131,15 @@ const runtimes = {
     env: () => ({ CLAUDE_PLUGIN_ROOT: "/nonexistent" }),
     text: openCodeMandate,
   },
+  // The extension passes the root it computed, and the environment's thread
+  // marker decides. Pi has no home sheet, so its cases use the machine sheet.
+  pi: {
+    hooks: "pi",
+    sheetDir: ".config/t3-pstack",
+    sheetFile: "models.md",
+    env: () => ({ CLAUDE_PLUGIN_ROOT: "/nonexistent" }),
+    reply: decodePi,
+  },
 };
 
 // `host` is the environment T3 or another app hands the host; by default, T3's.
@@ -176,7 +195,7 @@ describe("SessionStart hook", () => {
       const r = runHook("claude", null, `"\${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh" ${arg}`);
       expect(r.status).not.toBe(0);
       expect(r.out).toBe("");
-      expect(r.err.trimEnd().split("\n")).toEqual([`session-start.sh: unknown runtime '${arg}' (expected claude, codex, antigravity, devin, kiro, or opencode)`]);
+      expect(r.err.trimEnd().split("\n")).toEqual([`session-start.sh: unknown runtime '${arg}' (expected claude, codex, antigravity, devin, kiro, opencode, or pi)`]);
     });
   }
 

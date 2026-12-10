@@ -1,7 +1,8 @@
 # Codex's hooks file passes no runtime. Antigravity's, which the installer
-# writes on Windows, passes `antigravity`, and hooks/opencode.mjs passes
-# `opencode`, which prints plain text as Codex's does.
-param([ValidateSet('codex', 'antigravity', 'opencode')] [string] $Runtime = 'codex')
+# writes on Windows, passes `antigravity`, hooks/opencode.mjs passes
+# `opencode`, and plugins/pstack/pi/index.ts passes `pi`. The last two print
+# plain text, as Codex's runtime does.
+param([ValidateSet('codex', 'antigravity', 'opencode', 'pi')] [string] $Runtime = 'codex')
 $ErrorActionPreference = 'Stop'
 
 # One sheet per machine. Until the installer moves an older home's sheet
@@ -50,6 +51,13 @@ $context = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'session-start
 # OpenCode skills have no namespace, as session-start.sh says.
 if ($Runtime -eq 'opencode') {
     $context = $context.Replace('t3-pstack:', '')
+}
+# plugins/pstack/pi/index.ts passes no plugin root, so the paragraph names this
+# script's own parent folder. It goes before the sheet's lines, as
+# session-start.sh writes it.
+if ($Runtime -eq 'pi') {
+    $piRoot = Split-Path $PSScriptRoot -Parent
+    $context += "`n" + 'On Pi, t3-pstack is a Pi package and `<plugin root>` is `' + $piRoot + '`. Pi has no skill tool. To invoke a skill this text names, such as `poteto-mode`, find it in the available-skills list and read the SKILL.md at the location it gives. This package adds no subagent tool. Every pstack subagent is `delegate_task`, and its child is a T3 thread whatever provider this chat runs on. An `agent` tool from another package, such as pstack, starts agents T3 cannot see, so do not use it here.' + "`n"
 }
 # The sheet's role lines follow the context, with its defaults and budget, as
 # session-start.sh writes them.
