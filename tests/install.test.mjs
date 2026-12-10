@@ -33,6 +33,7 @@ import { npxOrigin, parseSource, writeAtomic } from "../tools/install/common.mjs
 import { antigravityProfile, discoverHomes } from "../tools/install/homes.mjs";
 import { doctorKiro, installKiro } from "../tools/install/kiro.mjs";
 import { doctorOpenCode, installOpenCode } from "../tools/install/opencode.mjs";
+import { doctorPi, installPi, isT3Pstack, parsePiPackage, piPackageSource } from "../tools/install/pi.mjs";
 import { doctorSheet, moveSheet } from "../tools/install/sheet.mjs";
 import { t3Env } from "./session-hook-hosts.mjs";
 
@@ -82,27 +83,34 @@ describe("discoverHomes", () => {
         codex_pool: { driver: "codex", enabled: false, config: { homePath: "/home/u/.codex-pool" } },
         codex_env: { driver: "codex", config: { enabled: false }, environment: [{ name: "CODEX_HOME", value: "/opt/codex-env" }] },
         grok: { driver: "grok", enabled: true },
+        // Pi settings have no home path, so T3 ignores a homePath there.
+        pi_env: { driver: "pi", config: { binaryPath: "/opt/bin/pi", homePath: "/srv/ignored" }, environment: [{ name: "PI_CODING_AGENT_DIR", value: "/opt/pi-env" }] },
       },
     });
     const found = discoverHomes({
-      env: { T3CODE_HOME: t3, CODEX_HOME: "/home/u/.codex-acct2", CLAUDE_CONFIG_DIR: "/srv/claude" },
+      env: { T3CODE_HOME: t3, CODEX_HOME: "/home/u/.codex-acct2", CLAUDE_CONFIG_DIR: "/srv/claude", PI_CODING_AGENT_DIR: "/srv/pi" },
       home: "/home/u",
       claudeHomes: ["~/.claude_pool"],
       codexHomes: ["/data/codex"],
+      piHomes: ["/data/pi"],
     });
     expect(found).toEqual({
       homes: [
         { harness: "claude", dir: "/home/u/.claude", from: ["default", "T3 instance claudeAgent"], bin: "claude" },
         { harness: "codex", dir: "/home/u/.codex", from: ["default", "T3 instance codex"], bin: "codex" },
+        { harness: "pi", dir: "/home/u/.pi/agent", from: ["default"], bin: "pi" },
         { harness: "opencode", dir: "/home/u/.config/opencode", from: ["default"], bin: "opencode" },
         { harness: "claude", dir: "/home/u/.claude_pool", from: ["T3 instance claude_pool", "--claude-home"], bin: "/opt/bin/claude" },
         { harness: "claude", dir: "/opt/claude-env", from: ["T3 instance claude_env"], bin: "claude" },
         { harness: "codex", dir: "/home/u/.codex-pool", from: ["T3 instance codex_pool (disabled)"], bin: "codex" },
         { harness: "codex", dir: "/opt/codex-env", from: ["T3 instance codex_env (disabled)"], bin: "codex" },
+        { harness: "pi", dir: "/opt/pi-env", from: ["T3 instance pi_env"], bin: "/opt/bin/pi" },
         { harness: "claude", dir: "/srv/claude", from: ["CLAUDE_CONFIG_DIR"], bin: "claude" },
+        { harness: "pi", dir: "/srv/pi", from: ["PI_CODING_AGENT_DIR"], bin: "pi" },
         { harness: "codex", dir: "/data/codex", from: ["--codex-home"], bin: "codex" },
+        { harness: "pi", dir: "/data/pi", from: ["--pi-home"], bin: "pi" },
       ],
-      settings: { path: join(t3, "userdata/settings.json"), instances: 6, error: undefined, secrets: [] },
+      settings: { path: join(t3, "userdata/settings.json"), instances: 7, error: undefined, secrets: [] },
     });
   });
 
@@ -117,7 +125,7 @@ describe("discoverHomes", () => {
     const found = discoverHomes({ env: { T3CODE_HOME: t3 }, home: "/home/u" });
     // T3's own profile for the default instance, as this machine's T3 named it.
     const profiles = join(t3, "userdata/providers/antigravity");
-    expect(found.homes.slice(3)).toEqual([
+    expect(found.homes.slice(4)).toEqual([
       {
         harness: "antigravity",
         dir: join(profiles, "ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"),
@@ -145,7 +153,7 @@ describe("discoverHomes", () => {
       projectSettingsOverrides: { web: { providerInstances: { kiro: { enabled: true } } } },
     });
     const found = discoverHomes({ env: { T3CODE_HOME: t3 }, home: "/home/u" });
-    expect(found.homes.slice(3)).toEqual([
+    expect(found.homes.slice(4)).toEqual([
       { harness: "kiro", dir: "/home/u/.kiro", from: ["T3 instance kiro (disabled)"], bin: "kiro-cli" },
       { harness: "kiro", dir: "/home/u/.kiro-work", from: ["T3 instance kiro_work"], bin: "/home/u/bin/kiro-cli" },
     ]);
@@ -166,7 +174,7 @@ describe("discoverHomes", () => {
 
   test("finds the shell's KIRO_HOME and each --kiro-home", () => {
     const found = discoverHomes({ env: { T3CODE_HOME: tmp(), KIRO_HOME: "/srv/kiro" }, home: "/home/u", kiroHomes: ["~/.kiro-alt", "/srv/kiro"] });
-    expect(found.homes.slice(3)).toEqual([
+    expect(found.homes.slice(4)).toEqual([
       { harness: "kiro", dir: "/srv/kiro", from: ["KIRO_HOME", "--kiro-home"], bin: "kiro-cli" },
       { harness: "kiro", dir: "/home/u/.kiro-alt", from: ["--kiro-home"], bin: "kiro-cli" },
     ]);
@@ -178,7 +186,7 @@ describe("discoverHomes", () => {
     mkdirSync(join(root, "x/c"));
     symlinkSync(join(root, "x/y"), join(root, "link-b"));
     const found = discoverHomes({ env: { T3CODE_HOME: tmp(), KIRO_HOME: `${root}/link-b/../c` }, home: "/home/u" });
-    expect(found.homes.slice(3)).toEqual([{ harness: "kiro", dir: join(root, "c"), from: ["KIRO_HOME"], bin: "kiro-cli" }]);
+    expect(found.homes.slice(4)).toEqual([{ harness: "kiro", dir: join(root, "c"), from: ["KIRO_HOME"], bin: "kiro-cli" }]);
   });
 
   test("expands a leading ~ in an instance's home variable and binary as T3 does", () => {
@@ -190,7 +198,7 @@ describe("discoverHomes", () => {
       },
     });
     const { homes } = discoverHomes({ env: { T3CODE_HOME: t3 }, home: "/home/u" });
-    expect(homes.slice(3)).toEqual([
+    expect(homes.slice(4)).toEqual([
       { harness: "claude", dir: "/home/u/.claude-env", from: ["T3 instance claude_env"], bin: "/home/u/bin/claude" },
       { harness: "codex", dir: "/home/u/.codex-env", from: ["T3 instance codex_env"], bin: "codex" },
     ]);
@@ -215,7 +223,7 @@ describe("discoverHomes", () => {
     writeFileSync(join(t3, "userdata/settings.json"), `\uFEFF${JSON.stringify(settings)}\n`);
     const found = discoverHomes({ env: { T3CODE_HOME: t3 }, home: "/home/u" });
     expect(found.settings).toEqual({ path: join(t3, "userdata/settings.json"), instances: 1, error: undefined, secrets: [] });
-    expect(found.homes.map((h) => h.harness)).toEqual(["claude", "codex", "opencode", "antigravity"]);
+    expect(found.homes.map((h) => h.harness)).toEqual(["claude", "codex", "pi", "opencode", "antigravity"]);
   });
 
   test("falls back to the defaults when T3's settings are missing", () => {
@@ -224,6 +232,7 @@ describe("discoverHomes", () => {
       homes: [
         { harness: "claude", dir: "/home/u/.claude", from: ["default"], bin: "claude" },
         { harness: "codex", dir: "/home/u/.codex", from: ["default"], bin: "codex" },
+        { harness: "pi", dir: "/home/u/.pi/agent", from: ["default"], bin: "pi" },
         { harness: "opencode", dir: "/home/u/.config/opencode", from: ["default"], bin: "opencode" },
       ],
       settings: { path: join(t3, "userdata/settings.json"), instances: 0, error: "not found", secrets: [] },
@@ -235,6 +244,70 @@ describe("discoverHomes", () => {
     const opencode = (env) => discoverHomes({ env: { T3CODE_HOME: tmp(), ...env }, home: "/home/u" }).homes.filter((h) => h.harness === "opencode");
     expect(opencode({ XDG_CONFIG_HOME: "/srv/xdg" })).toEqual([{ harness: "opencode", dir: "/srv/xdg/opencode", from: ["XDG_CONFIG_HOME"], bin: "opencode" }]);
     expect(opencode({ XDG_CONFIG_HOME: " " })).toEqual([{ harness: "opencode", dir: "/home/u/.config/opencode", from: ["default"], bin: "opencode" }]);
+  });
+
+  test("finds each pi instance's agent dir in its PI_CODING_AGENT_DIR, else ~/.pi/agent under the home it runs in, and its CLI, else pi", () => {
+    const t3 = tmp();
+    writeJson(join(t3, "userdata/settings.json"), {
+      providerInstances: {
+        pi_env: { driver: "pi", config: { binaryPath: "/opt/bin/pi", homePath: "/srv/ignored" }, environment: [{ name: "PI_CODING_AGENT_DIR", value: "/srv/agent" }] },
+        pi_tilde: { driver: "pi", config: { homePath: "/srv/ignored" }, environment: [{ name: "PI_CODING_AGENT_DIR", value: "~/.pi-work" }] },
+        // Pi resolves `~` against the HOME the instance runs with.
+        pi_launch_home: { driver: "pi", environment: [{ name: "HOME", value: "/srv/launch-home" }] },
+        pi_tilde_launch_home: { driver: "pi", environment: [{ name: "HOME", value: "/srv/launch-home" }, { name: "PI_CODING_AGENT_DIR", value: "~/agent" }] },
+        pi_plain: { driver: "pi", enabled: false },
+      },
+    });
+    const { homes, settings } = discoverHomes({ env: { T3CODE_HOME: t3 }, home: "/home/u" });
+    expect(homes.filter((h) => h.harness === "pi")).toEqual([
+      { harness: "pi", dir: "/home/u/.pi/agent", from: ["default", "T3 instance pi_plain (disabled)"], bin: "pi" },
+      { harness: "pi", dir: "/srv/agent", from: ["T3 instance pi_env"], bin: "/opt/bin/pi" },
+      { harness: "pi", dir: "/home/u/.pi-work", from: ["T3 instance pi_tilde"], bin: "pi" },
+      { harness: "pi", dir: "/srv/launch-home/.pi/agent", from: ["T3 instance pi_launch_home"], bin: "pi" },
+      { harness: "pi", dir: "/srv/launch-home/agent", from: ["T3 instance pi_tilde_launch_home"], bin: "pi" },
+    ]);
+    expect(settings.instances).toBe(5);
+  });
+
+  // Pi resolves a relative PI_CODING_AGENT_DIR from the directory each session
+  // starts in (Pi 1.8.0, measured), so no installer can name that home.
+  test("fills ~/.pi/agent in place of each relative PI_CODING_AGENT_DIR, and lists each value to warn of", () => {
+    const t3 = tmp();
+    writeJson(join(t3, "userdata/settings.json"), {
+      providerInstances: { pi_rel: { driver: "pi", environment: [{ name: "PI_CODING_AGENT_DIR", value: "rel/agent" }] } },
+    });
+    const { homes } = discoverHomes({ env: { T3CODE_HOME: t3, PI_CODING_AGENT_DIR: "./agent" }, home: "/home/u" });
+    expect(homes.filter((h) => h.harness === "pi")).toEqual([
+      { harness: "pi", dir: "/home/u/.pi/agent", from: ["default", "T3 instance pi_rel", "PI_CODING_AGENT_DIR"], bin: "pi", ignored: [
+        { value: "rel/agent", from: "T3 instance pi_rel" },
+        { value: "./agent", from: "PI_CODING_AGENT_DIR" },
+      ] },
+    ]);
+  });
+
+  test("finds the shell's PI_CODING_AGENT_DIR and each --pi-home", () => {
+    const found = discoverHomes({ env: { T3CODE_HOME: tmp(), PI_CODING_AGENT_DIR: "/srv/pi" }, home: "/home/u", piHomes: ["~/.pi-alt", "/srv/pi"] });
+    expect(found.homes.filter((h) => h.harness === "pi" && h.dir !== "/home/u/.pi/agent")).toEqual([
+      { harness: "pi", dir: "/srv/pi", from: ["PI_CODING_AGENT_DIR", "--pi-home"], bin: "pi" },
+      { harness: "pi", dir: "/home/u/.pi-alt", from: ["--pi-home"], bin: "pi" },
+    ]);
+  });
+
+  test("skips each pi instance whose PI_CODING_AGENT_DIR is a T3 secret, and reports it with its harness", () => {
+    const t3 = tmp();
+    const secret = (variable) => ({ driver: "pi", environment: [{ name: "PI_CODING_AGENT_DIR", value: "", sensitive: true, ...variable }] });
+    writeJson(join(t3, "userdata/settings.json"), {
+      providerInstances: {
+        pi_ref: secret({ secret: { provider: "onepassword", reference: "op://vault/pi/agent" } }),
+        pi_stored: { ...secret({ valueRedacted: true }), enabled: false },
+      },
+    });
+    const found = discoverHomes({ env: { T3CODE_HOME: t3 }, home: "/home/u" });
+    expect(found.homes.filter((h) => h.harness === "pi")).toEqual([{ harness: "pi", dir: "/home/u/.pi/agent", from: ["default"], bin: "pi" }]);
+    expect(found.settings).toMatchObject({ instances: 2, secrets: [
+      { harness: "pi", from: "T3 instance pi_ref" },
+      { harness: "pi", from: "T3 instance pi_stored (disabled)" },
+    ] });
   });
 });
 
@@ -1416,6 +1489,288 @@ describe("Kiro", () => {
       })),
     );
     expect(existsSync(join(user, ".kiro"))).toBe(false);
+  });
+});
+
+const piHome = (dir = join(tmp(), ".pi", "agent")) => ({ harness: "pi", dir, from: ["default"], bin: "pi" });
+const settingsOf = (home) => join(home.dir, "settings.json");
+const checkout = resolve(repoRoot);
+const local = parseSource(checkout, "/home/u");
+const piContext = { source: github, trusted: new Set([github.key]), version: shipped, hint: FIX };
+const piLocal = { ...piContext, source: local, trusted: new Set([github.key, local.key]) };
+const piEntry = (arg) => parsePiPackage(arg, "/home/u/.pi/agent", "/home/u");
+
+describe("Pi", () => {
+  test("records a GitHub repository in Pi's own spelling, a Git URL as it was given, and a local directory by its path", () => {
+    expect(piPackageSource(github)).toBe("git:github.com/chhoumann/t3-pstack");
+    expect(piPackageSource(parseSource("https://github.com/chhoumann/t3-pstack", "/home/u"))).toBe("https://github.com/chhoumann/t3-pstack");
+    expect(piPackageSource(parseSource("https://gitlab.com/x/t3-pstack.git", "/home/u"))).toBe("https://gitlab.com/x/t3-pstack.git");
+    expect(piPackageSource(local)).toBe(checkout);
+  });
+
+  test("reads an entry as Pi does, with the key and label parseSource gives its source", () => {
+    const ours = { kind: "git", host: "github.com", path: "chhoumann/t3-pstack", name: "t3-pstack", key: github.key, label: "chhoumann/t3-pstack" };
+    for (const arg of ["git:github.com/chhoumann/t3-pstack", "https://github.com/chhoumann/t3-pstack.git", "git:git@github.com:chhoumann/t3-pstack.git", "ssh://git@github.com/chhoumann/t3-pstack"]) {
+      expect(piEntry(arg)).toEqual({ ...ours, arg });
+    }
+    // Pi knows a pinned repository by its owner and repo alone.
+    expect(piEntry("git:github.com/chhoumann/t3-pstack@v2.11.0")).toEqual({ ...ours, ref: "v2.11.0", arg: "git:github.com/chhoumann/t3-pstack@v2.11.0" });
+    const gitlab = parseSource("https://gitlab.com/x/t3-pstack.git", "/home/u");
+    expect(piEntry("https://gitlab.com/x/t3-pstack.git")).toEqual({ kind: "git", host: "gitlab.com", path: "x/t3-pstack", name: "t3-pstack", key: gitlab.key, label: gitlab.arg, arg: gitlab.arg });
+    expect(piEntry("ssh://git@gitlab.com/x/t3-pstack.git@v1")).toMatchObject({ host: "gitlab.com", path: "x/t3-pstack", ref: "v1" });
+    expect(piEntry("git:gitlab.com/x/t3-pstack@v1")).toMatchObject({ kind: "git", host: "gitlab.com", path: "x/t3-pstack", ref: "v1", key: "git:git:gitlab.com/x/t3-pstack@v1" });
+    expect(piEntry("npm:@poteto/pstack@1.2.3")).toEqual({ kind: "npm", name: "@poteto/pstack", key: "npm:@poteto/pstack", label: "npm:@poteto/pstack@1.2.3", arg: "npm:@poteto/pstack@1.2.3" });
+    // Pi writes a local package as a path relative to the agent dir, and expands a leading `~` itself.
+    expect(piEntry("../../pkg")).toEqual({ kind: "local", path: "/home/u/pkg", key: "local:/home/u/pkg", label: "/home/u/pkg", arg: "../../pkg" });
+    expect(piEntry("~/src/t3-pstack")).toMatchObject({ kind: "local", path: "/home/u/src/t3-pstack" });
+    // An entry may narrow a package's resources and still names its source.
+    expect(parsePiPackage({ source: "git:github.com/chhoumann/t3-pstack", skills: [] }, "/home/u/.pi/agent", "/home/u")).toMatchObject({ key: github.key });
+    for (const unreadable of ["", "  ", { skills: [] }, "github:x", "git:single-part", "https://github.com/owner", null, 5]) {
+      expect(parsePiPackage(unreadable, "/home/u/.pi/agent", "/home/u")).toBeUndefined();
+    }
+  });
+
+  test("knows this plugin by a GitHub repository, any Git URL, or a local directory, and by no npm package", () => {
+    const named = join(tmp(), "t3-pstack");
+    mkdirSync(named);
+    const cloned = join(tmp(), "checkout");
+    writeJson(join(cloned, "package.json"), { name: "t3-pstack" });
+    const bare = join(tmp(), "pstack");
+    mkdirSync(bare);
+    for (const [arg, ours] of [
+      ["git:github.com/chhoumann/t3-pstack", true],
+      ["git:github.com/someone/t3-pstack@v1", true],
+      ["git:gitlab.com/x/t3-pstack", true],
+      ["https://gitlab.com/x/t3-pstack.git", true],
+      [checkout, true],
+      [named, true],
+      [cloned, true],
+      ["git:github.com/chhoumann/pstack", false],
+      ["npm:t3-pstack", false],
+      [bare, false],
+    ]) {
+      expect([arg, isT3Pstack(piEntry(arg))]).toEqual([arg, ours]);
+    }
+    expect(isT3Pstack(undefined)).toBe(false);
+  });
+
+  test("adds this run's source to the packages Pi's settings.json lists, keeps every other key as Pi wrote it, and a second run changes nothing", () => {
+    const home = piHome();
+    mkdirSync(home.dir, { recursive: true });
+    writeFileSync(settingsOf(home), JSON.stringify({ enableAnalytics: false, deviceId: "d1", packages: ["npm:@example/pi-tools"] }, null, 2));
+    expect(installPi(home, piLocal)).toEqual([`installed ${shipped}`, `added ${checkout} to ${settingsOf(home)}`]);
+    // Pi writes two-space JSON with no final newline.
+    expect(readFileSync(settingsOf(home), "utf8")).toBe(JSON.stringify({ enableAnalytics: false, deviceId: "d1", packages: ["npm:@example/pi-tools", checkout] }, null, 2));
+    expect(installPi(home, piLocal)).toEqual([]);
+    expect(installPi(home, piContext)).toEqual([]);
+    expect(doctorPi(home, piLocal)).toEqual([
+      { name: "package", ok: true, detail: checkout },
+      { name: "installed", ok: true, detail: shipped },
+    ]);
+  });
+
+  // A checkout of any name is this run's source, so a second run adds nothing.
+  test("adds a local source directory once, whatever its name, and doctor fails it until it is a Pi package", () => {
+    const dir = join(tmp(), "source");
+    mkdirSync(dir);
+    const from = parseSource(dir, "/home/u");
+    const context = { ...piContext, source: from, trusted: new Set([from.key]) };
+    const home = piHome();
+    expect(installPi(home, context)).toEqual([`installed ${shipped}`, `added ${dir} to ${settingsOf(home)}`]);
+    expect(installPi(home, context)).toEqual([]);
+    expect(JSON.parse(readFileSync(settingsOf(home), "utf8"))).toEqual({ packages: [dir] });
+    expect(doctorPi(home, context)).toEqual([
+      { name: "package", ok: true, detail: dir },
+      { name: "installed", ok: false, detail: `${dir} at no version is not a Pi package: it needs a "pi" key in package.json and plugins/pstack/pi/index.ts`, fix: `update that checkout to a release that ships the Pi package, then ${FIX}` },
+    ]);
+  });
+
+  test("records a GitHub repository as Pi spells it, in a settings.json an agent dir did not have yet", () => {
+    const home = piHome();
+    expect(installPi(home, piContext)).toEqual([`installed ${shipped}`, `added git:github.com/chhoumann/t3-pstack to ${settingsOf(home)}`]);
+    expect(JSON.parse(readFileSync(settingsOf(home), "utf8"))).toEqual({ packages: ["git:github.com/chhoumann/t3-pstack"] });
+  });
+
+  test("never switches a source: an entry of this plugin from another trusted source stays, and doctor warns with the commands that move it", () => {
+    const home = piHome();
+    installPi(home, piContext);
+    const before = readFileSync(settingsOf(home), "utf8");
+    expect(installPi(home, piLocal)).toEqual([]);
+    expect(readFileSync(settingsOf(home), "utf8")).toBe(before);
+    expect(doctorPi(home, piLocal)).toEqual([
+      {
+        name: "package",
+        ok: false,
+        detail: `chhoumann/t3-pstack, not --source ${checkout}`,
+        fix: `to install from ${checkout}, pi --agent-dir ${home.dir} remove git:github.com/chhoumann/t3-pstack, then ${localHint}`,
+        warn: true,
+      },
+      { name: "installed", ok: true, detail: "chhoumann/t3-pstack: Pi installs the package at its next start" },
+    ]);
+  });
+
+  test("installs nothing over an entry from another source, and doctor fails it with that source, unless the run names it", () => {
+    const home = piHome();
+    writeJson(settingsOf(home), { packages: ["git:github.com/someone/t3-pstack"] });
+    const before = readFileSync(settingsOf(home), "utf8");
+    expect(installPi(home, piContext)).toEqual([]);
+    expect(readFileSync(settingsOf(home), "utf8")).toBe(before);
+    expect(doctorPi(home, piContext)[0]).toEqual({
+      name: "package",
+      ok: false,
+      detail: "someone/t3-pstack, which is neither chhoumann/t3-pstack nor --source",
+      fix: `if you trust it, rerun with --source someone/t3-pstack; otherwise pi --agent-dir ${home.dir} remove git:github.com/someone/t3-pstack, then ${FIX}`,
+    });
+    const fork = parseSource("someone/t3-pstack", "/home/u");
+    expect(doctorPi(home, { ...piContext, source: fork, trusted: new Set([fork.key]) })[0]).toEqual({ name: "package", ok: true, detail: "someone/t3-pstack" });
+  });
+
+  test("leaves a settings.json that does not parse as it is, and the run fails naming the file", () => {
+    const home = piHome();
+    mkdirSync(home.dir, { recursive: true });
+    writeFileSync(settingsOf(home), '{"packages": ["npm:x"');
+    expect(() => installPi(home, piContext)).toThrow(`${settingsOf(home)}: invalid JSON`);
+    expect(() => doctorPi(home, piContext)).toThrow(`${settingsOf(home)}: invalid JSON`);
+    expect(readFileSync(settingsOf(home), "utf8")).toBe('{"packages": ["npm:x"');
+  });
+
+  test("leaves a file whose packages is not a list, or that is not an object", () => {
+    for (const [value, fault] of [
+      [{ packages: "npm:x" }, '"packages" is not a list'],
+      [[1, 2], "not a JSON object"],
+    ]) {
+      const home = piHome();
+      writeJson(settingsOf(home), value);
+      expect(() => installPi(home, piContext)).toThrow(`${settingsOf(home)}: ${fault}`);
+      expect(JSON.parse(readFileSync(settingsOf(home), "utf8"))).toEqual(value);
+    }
+  });
+
+  test("keeps settings.json's mode", () => {
+    const home = piHome();
+    writeJson(settingsOf(home), {});
+    chmodSync(settingsOf(home), 0o600);
+    installPi(home, piContext);
+    expect(mode(settingsOf(home))).toBe(0o600);
+  });
+
+  test("doctor warns of any other package that carries pstack's skill names, since Pi keeps one skill per name, and says how to remove each", () => {
+    const home = piHome();
+    const named = join(tmp(), "pstack");
+    mkdirSync(named);
+    const cloned = join(tmp(), "checkout");
+    writeJson(join(cloned, "package.json"), { name: "orca-pstack" });
+    const foreign = ["git:github.com/poteto/pstack", "git:github.com/chhoumann/pstack-claude", "npm:pstack@1.0.0", named, cloned];
+    writeJson(settingsOf(home), { packages: [checkout, ...foreign, "npm:@example/pi-tools"] });
+    const [warning] = doctorPi(home, piLocal).filter((c) => !c.ok);
+    expect(warning).toEqual({
+      name: "other pstack package",
+      ok: false,
+      detail: `${foreign.join(", ")} carries skills with the same names as t3-pstack's, and Pi keeps one skill per name`,
+      fix: foreign.map((arg) => `pi --agent-dir ${home.dir} remove ${arg}`).join(", then "),
+      warn: true,
+    });
+    // A second entry of this plugin collides with the first the same way.
+    writeJson(settingsOf(home), { packages: [checkout, "git:github.com/chhoumann/t3-pstack"] });
+    expect(doctorPi(home, piLocal).filter((c) => !c.ok).map(({ name, detail }) => [name, detail])).toEqual([
+      ["other pstack package", "git:github.com/chhoumann/t3-pstack carries skills with the same names as t3-pstack's, and Pi keeps one skill per name"],
+    ]);
+  });
+
+  test("doctor reads the version of Pi's clone of a Git source, and reports that Pi installs it at its next start until the clone exists", () => {
+    const home = piHome();
+    installPi(home, piContext);
+    const manifest = join(home.dir, "git/github.com/chhoumann/t3-pstack/package.json");
+    expect(doctorPi(home, piContext)[1]).toEqual({ name: "installed", ok: true, detail: "chhoumann/t3-pstack: Pi installs the package at its next start" });
+    writeJson(manifest, { name: "t3-pstack", version: "2.10.0" });
+    expect(doctorPi(home, piContext)[1]).toEqual({ name: "installed", ok: false, detail: "2.10.0, expected 2.11.0", fix: `\`pi --agent-dir ${home.dir} update --extensions\``, warn: true });
+    writeJson(manifest, { name: "t3-pstack", version: shipped });
+    expect(doctorPi(home, piContext)[1]).toEqual({ name: "installed", ok: true, detail: shipped });
+  });
+
+  // `pi update` moves a clone to its branch head, and leaves a pinned ref where it is.
+  test("doctor names the command that removes a lagging pin", () => {
+    const home = piHome();
+    installPi(home, piContext);
+    writeJson(settingsOf(home), { packages: ["git:github.com/chhoumann/t3-pstack@v2.10.0"] });
+    writeJson(join(home.dir, "git/github.com/chhoumann/t3-pstack/package.json"), { name: "t3-pstack", version: "2.10.0" });
+    expect(doctorPi(home, piContext)).toEqual([
+      { name: "package", ok: true, detail: "chhoumann/t3-pstack" },
+      {
+        name: "installed",
+        ok: false,
+        detail: "2.10.0 at v2.10.0, expected 2.11.0",
+        fix: `remove the pin with \`pi --agent-dir ${home.dir} remove git:github.com/chhoumann/t3-pstack@v2.10.0\`, then ${FIX}`,
+        warn: true,
+      },
+    ]);
+  });
+
+  test("a local source loads from its own checkout, so doctor fails one that is not yet a Pi package", () => {
+    const old = join(tmp(), "old");
+    writeJson(join(old, "package.json"), { name: "t3-pstack", version: "2.10.0" });
+    const from = parseSource(old, "/home/u");
+    const home = piHome();
+    writeJson(settingsOf(home), { packages: [old] });
+    expect(doctorPi(home, { ...piContext, source: from, trusted: new Set([from.key]), version: "2.10.0" })).toEqual([
+      { name: "package", ok: true, detail: old },
+      {
+        name: "installed",
+        ok: false,
+        detail: `${old} at 2.10.0 is not a Pi package: it needs a "pi" key in package.json and plugins/pstack/pi/index.ts`,
+        fix: `update that checkout to a release that ships the Pi package, then ${FIX}`,
+      },
+    ]);
+  });
+
+  test("doctor warns of a home a relative PI_CODING_AGENT_DIR may keep Pi from reading, and reports no package in an agent dir without settings.json", () => {
+    const home = { ...piHome(), ignored: [{ value: "rel", from: "T3 instance pi_rel" }] };
+    expect(doctorPi(home, piContext)).toEqual([
+      {
+        name: "PI_CODING_AGENT_DIR",
+        ok: false,
+        detail: 'Pi resolves a relative agent dir from the directory each session starts in, so it may not read this home: "rel" from T3 instance pi_rel',
+        fix: `make PI_CODING_AGENT_DIR an absolute path, or unset it, then ${FIX}`,
+        warn: true,
+      },
+      { name: "package", ok: false, detail: "none", fix: FIX },
+    ]);
+  });
+
+  test("the installer CLI installs into ~/.pi/agent and each home it is named where pi is on PATH, and skips them with a warning where it is not", () => {
+    const user = tmp();
+    const bin = join(user, "bin");
+    mkdirSync(bin);
+    symlinkSync(spawnSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).stdout.trim(), join(bin, "node"));
+    const run = (command) => {
+      const r = spawnSync(join(bin, "node"), [join(repoRoot, "tools/install.mjs"), command, "--source", repoRoot, "--pi-home", "~/pi", "--json"], {
+        cwd: user,
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: user },
+        encoding: "utf8",
+      });
+      return JSON.parse(r.stdout).homes.filter((h) => h.harness === "pi");
+    };
+    expect(run("install")).toMatchObject([{ dir: join(user, ".pi/agent"), checks: [{ name: "CLI", ok: false, warn: true }] }, { dir: join(user, "pi"), checks: [{ name: "CLI", ok: false, warn: true }] }]);
+    expect(existsSync(join(user, ".pi"))).toBe(false);
+    expect(existsSync(join(user, "pi"))).toBe(false);
+    writeFileSync(join(bin, "pi"), "#!/bin/sh\n", { mode: 0o755 });
+    const rows = (command) => run(command).sort((a, b) => a.dir.localeCompare(b.dir));
+    expect(rows("install")).toMatchObject([
+      { dir: join(user, ".pi/agent"), from: ["default"], steps: [`installed ${shipped}`, `added ${checkout} to ${join(user, ".pi/agent/settings.json")}`] },
+      { dir: join(user, "pi"), from: ["--pi-home"], steps: [`installed ${shipped}`, `added ${checkout} to ${join(user, "pi/settings.json")}`] },
+    ]);
+    expect(rows("install").every((row) => row.checks.every((c) => c.ok))).toBe(true);
+    expect(rows("update").map((row) => row.steps)).toEqual([[], []]);
+    expect(rows("doctor").map((row) => row.checks)).toEqual([
+      [
+        { name: "package", ok: true, detail: checkout },
+        { name: "installed", ok: true, detail: shipped },
+      ],
+      [
+        { name: "package", ok: true, detail: checkout },
+        { name: "installed", ok: true, detail: shipped },
+      ],
+    ]);
   });
 });
 

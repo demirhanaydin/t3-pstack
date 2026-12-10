@@ -60,6 +60,16 @@ function installer(bin, args) {
   return JSON.parse(r.stdout);
 }
 
+describe("the installer's usage", () => {
+  test("names each home flag, Pi's with the others", () => {
+    const r = spawnSync("node", [fileURLToPath(new URL("../tools/install.mjs", import.meta.url))], { encoding: "utf8" });
+    expect({ status: r.status, stdout: r.stdout }).toEqual({ status: 2, stdout: "" });
+    expect(r.stderr).toBe(
+      "usage: t3-pstack <install|update|doctor> [--source <owner/repo|git URL|dir>] [--claude-home <dir>]... [--codex-home <dir>]... [--kiro-home <dir>]... [--pi-home <dir>]... [--catalog <file>] [--json]\n",
+    );
+  });
+});
+
 describe("the installer's CLI launch", () => {
   test("finds a CLI on PATH and passes every argument through unchanged", () => {
     expect(installer("fake-cli", ARGS)).toEqual({ found: true, argv: ARGS });

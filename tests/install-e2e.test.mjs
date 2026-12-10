@@ -1,7 +1,8 @@
 // The installer end to end, with the real claude and codex CLIs, in a
 // throwaway HOME that T3's settings file describes. Opt in with
-// T3_PSTACK_E2E=1; it needs both CLIs and takes about a minute, and its Kiro
-// suite runs when kiro-cli is on PATH. This checkout is the marketplace
+// T3_PSTACK_E2E=1; it needs both CLIs and takes about a minute, its Kiro
+// suite runs when kiro-cli is on PATH, and its Pi suite when pi is. This
+// checkout is the marketplace
 // source. The Codex probe turn has no credentials, so it fails at the model
 // call, after the session-start hook has run.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
@@ -21,12 +22,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join, relative } from "node:path";
+import { delimiter, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { AppServer } from "../tools/install/codex.mjs";
 import { HOME_REPO, PLUGIN_ID, resolveCli } from "../tools/install/common.mjs";
 import { hookDigest } from "../tools/plugin.mjs";
+import { sectionOf, serve, session, sessionEnv, systemOf, toolsOf } from "./fixtures/pi-probe.mjs";
 import { t3Env } from "./session-hook-hosts.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -40,7 +42,7 @@ const saved = {};
 // The hook routes only in a session T3 started, which these variables mark, so
 // a run inside T3 must not leak them into the CLIs.
 const T3_MARKERS = ["T3CODE_THREAD_ID", "T3_ACP_MCP_ENDPOINT", "CLAUDE_CODE_ENTRYPOINT", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "GEMINI_HOME"];
-const ISOLATED = ["HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "KIRO_HOME", "T3CODE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "GIT_CONFIG_GLOBAL", ...T3_MARKERS];
+const ISOLATED = ["HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "KIRO_HOME", "PI_CODING_AGENT_DIR", "T3CODE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "GIT_CONFIG_GLOBAL", ...T3_MARKERS];
 
 function sh(bin, args, env = {}) {
   const r = spawnSync(bin, args, { cwd: root, env: { ...process.env, ...env }, encoding: "utf8" });
@@ -62,9 +64,10 @@ const row = (report, dir) => report.homes.find((h) => h.dir === join(home, dir))
 const failing = (checks) => checks.filter((c) => !c.ok && !c.warn).map((c) => `${c.name}: ${c.detail}`);
 const HOOK = "t3-pstack@t3-pstack:hooks/codex-hooks.json:session_start:0:0";
 
-// The plugin as a marketplace of its own, outside this checkout.
+// The plugin as a release of its own, outside this checkout: its manifests,
+// and the package.json that makes it a Pi package.
 function pluginCopy(dir) {
-  for (const path of [".claude-plugin", ".agents", "plugins", "tools/frozen-hooks.json"]) {
+  for (const path of [".claude-plugin", ".agents", "plugins", "tools/frozen-hooks.json", "package.json"]) {
     cpSync(join(repoRoot, path), join(dir, path), { recursive: true, filter: (src) => !src.includes("node_modules") });
   }
   return dir;
@@ -838,3 +841,93 @@ describe.skipIf(!enabled || !resolveCli("kiro-cli"))("the installer, on a Kiro h
     console.log("kiro:", JSON.stringify({ skillsListed: listed.size, hooks: ours.map(({ _meta }) => _meta.trigger) }));
   }, 300_000);
 });
+
+// A pi instance in T3's settings, and the real pi. Only node and pi are on
+// PATH, so the default Claude Code and Codex homes are skipped. T3 passes the
+// instance's PI_CODING_AGENT_DIR to Pi as written, and Pi expands its `~`.
+describe.skipIf(!enabled || !resolveCli("pi"))("the installer, on a Pi agent dir", () => {
+  const instanceDir = "~/.pi-t3";
+  isolate({ pi: { driver: "pi", enabled: true, environment: [{ name: "PI_CODING_AGENT_DIR", value: instanceDir }] } });
+  const path = process.env.PATH;
+  const piCli = resolveCli("pi");
+  const checkout = resolve(repoRoot);
+  const piRows = (report) => report.homes.filter((h) => h.harness === "pi");
+  // The default agent dir, then the instance's, both under the suite's HOME.
+  const dirs = () => [join(home, ".pi/agent"), join(home, ".pi-t3")];
+
+  beforeAll(() => {
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    symlinkSync(resolveCli("node"), join(bin, "node"));
+    symlinkSync(piCli, join(bin, "pi"));
+    process.env.PATH = `${bin}${delimiter}/usr/bin${delimiter}/bin`;
+  });
+
+  afterAll(() => {
+    process.env.PATH = path;
+  });
+
+  test("install adds this checkout to the packages of the default agent dir and of the instance's", () => {
+    const { status, report } = installer("install");
+    console.log("pi install:", JSON.stringify(piRows(report).map((row) => [row.dir, row.steps])));
+    expect(status).toBe(0);
+    expect(piRows(report).map(({ dir, from }) => ({ dir, from }))).toEqual([
+      { dir: dirs()[0], from: ["default"] },
+      { dir: dirs()[1], from: ["T3 instance pi"] },
+    ]);
+    for (const [row, dir] of piRows(report).map((row, i) => [row, dirs()[i]])) {
+      expect(row.steps).toEqual([`installed ${version}`, `added ${checkout} to ${join(dir, "settings.json")}`]);
+      expect(failing(row.checks)).toEqual([]);
+    }
+  }, 300_000);
+
+  test("a second install changes nothing, and doctor passes", () => {
+    const before = snapshot();
+    const { status, report } = installer("update");
+    expect(status).toBe(0);
+    expect(piRows(report).map((row) => row.steps)).toEqual([[], []]);
+    expect(snapshot()).toEqual(before);
+    expect(installer("doctor").status).toBe(0);
+  }, 300_000);
+
+  // Pi keeps one skill per name, so pstack-claude beside t3-pstack hides skills.
+  test("doctor warns of a pstack-claude entry in the same agent dir, and says how to remove it", () => {
+    const settings = join(dirs()[1], "settings.json");
+    const before = readFileSync(settings, "utf8");
+    const { packages } = JSON.parse(before);
+    writeFileSync(settings, JSON.stringify({ packages: [...packages, "git:github.com/michael-denyer/pstack-claude"] }, null, 2));
+    try {
+      const { status, report } = installer("doctor");
+      expect(status).toBe(0);
+      expect(piRows(report)[1].checks.filter((c) => !c.ok)).toEqual([
+        {
+          name: "other pstack package",
+          ok: false,
+          detail: "git:github.com/michael-denyer/pstack-claude carries skills with the same names as t3-pstack's, and Pi keeps one skill per name",
+          fix: `pi --agent-dir ${dirs()[1]} remove git:github.com/michael-denyer/pstack-claude`,
+          warn: true,
+        },
+      ]);
+    } finally {
+      writeFileSync(settings, before);
+    }
+  }, 300_000);
+
+  // The agent dir the installer wrote, in the mode T3 starts Pi, against the
+  // stand-in provider of tests/pi-e2e.test.mjs.
+  test("a T3 session on the instance's agent dir gets the routing text", async () => {
+    const state = { requests: [] };
+    const server = serve(state);
+    try {
+      const run = await session(piCli, { agentDir: dirs()[1], cwd: root, env: sessionEnv(server.port, { HOME: home, T3CODE_THREAD_ID: "thread-1" }), state });
+      expect(run.code, run.stderr).toBe(0);
+      const section = sectionOf(systemOf(run.request));
+      expect(section).toContain(ROUTING);
+      expect(section).toContain(`\`<plugin root>\` is \`${join(checkout, "plugins/pstack")}\``);
+      console.log("pi:", JSON.stringify({ tools: toolsOf(run.request) }));
+    } finally {
+      server.stop(true);
+    }
+  }, 300_000);
+});
+

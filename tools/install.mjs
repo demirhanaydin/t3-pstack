@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // t3-pstack's installer. `install`, or `update`, the same command, brings
 // every Claude Code, Codex, and Kiro home T3 can run, the profile of each
-// Antigravity instance T3 runs, and OpenCode's config folder, to this
-// package's version of t3-pstack, pins each Codex home's marketplace to that version's tag, trusts
-// the Codex session-start hook, and moves the model sheet to its one path per
-// machine. Each step converges, so a second run changes nothing. `doctor`
-// checks the same homes and writes nothing itself, though the Codex app-server
-// it starts refreshes a Git marketplace, as any T3 Codex thread does. Both
-// exit 1 when a check fails.
+// Antigravity instance T3 runs, OpenCode's config folder, and each Pi agent
+// dir T3's Pi sessions read, to this package's version of t3-pstack, pins each
+// Codex home's marketplace to that version's tag, trusts the Codex
+// session-start hook, and moves the model sheet to its one path per machine.
+// Each step converges, so a second run changes nothing. `doctor` checks the
+// same homes and writes nothing itself, though the Codex app-server it starts
+// refreshes a Git marketplace, as any T3 Codex thread does. Both exit 1 when
+// a check fails.
 //
 // Each home's t3-pstack marketplace must come from chhoumann/t3-pstack or
 // from this run's --source, which defaults to the repository npx fetched this
@@ -24,11 +25,13 @@
 // directory has no tag and stays unpinned. Claude Code homes still auto-update
 // from their marketplace's default branch. An Antigravity profile, a Kiro
 // home, and OpenCode's config folder get a copy of the plugin this run
-// installs, so they too change only when `update` runs.
+// installs, so they too change only when `update` runs. A Pi agent dir gets
+// this run's source added to the packages its settings.json lists, and Pi
+// installs the package when a session next starts.
 //
 //   npx -y github:chhoumann/t3-pstack <install|update|doctor>
 //     --source <owner/repo|git URL|dir>   marketplace source, default the repo npx ran, else chhoumann/t3-pstack
-//     --claude-home <dir>, --codex-home <dir>, --kiro-home <dir>   more homes, repeatable
+//     --claude-home <dir>, --codex-home <dir>, --kiro-home <dir>, --pi-home <dir>   more homes, repeatable
 //     --catalog <file>   an orchestrator_capabilities dump to check the sheet's targets against
 //     --json
 // Node 20 or later, no dependencies.
@@ -42,9 +45,10 @@ import { doctorAntigravity, installAntigravity } from "./install/antigravity.mjs
 import { doctorClaude, installClaude } from "./install/claude.mjs";
 import { doctorCodex, installCodex } from "./install/codex.mjs";
 import { check, hasCli, HOME_REPO, installHint, npxOrigin, parseSource, readJson } from "./install/common.mjs";
-import { discoverHomes } from "./install/homes.mjs";
+import { discoverHomes, homeVariable } from "./install/homes.mjs";
 import { doctorKiro, installKiro } from "./install/kiro.mjs";
 import { doctorOpenCode, installOpenCode } from "./install/opencode.mjs";
+import { doctorPi, installPi } from "./install/pi.mjs";
 import { doctorSheet, moveSheet, sheetPath } from "./install/sheet.mjs";
 import { FROZEN_HOOKS } from "./plugin.mjs";
 
@@ -54,13 +58,14 @@ const HARNESSES = {
   antigravity: { name: "Antigravity", install: installAntigravity, doctor: doctorAntigravity },
   kiro: { name: "Kiro", install: installKiro, doctor: doctorKiro },
   opencode: { name: "OpenCode", install: installOpenCode, doctor: doctorOpenCode },
+  pi: { name: "Pi", install: installPi, doctor: doctorPi },
 };
 // Released versions read a model sheet only in Claude Code and Codex homes.
 const SHEET_HARNESSES = new Set(["claude", "codex"]);
 
 const USAGE =
   "usage: t3-pstack <install|update|doctor> [--source <owner/repo|git URL|dir>] " +
-  "[--claude-home <dir>]... [--codex-home <dir>]... [--kiro-home <dir>]... [--catalog <file>] [--json]";
+  "[--claude-home <dir>]... [--codex-home <dir>]... [--kiro-home <dir>]... [--pi-home <dir>]... [--catalog <file>] [--json]";
 
 // What to converge on comes from the plugin this run installs: the local
 // source, or else this package, which is the marketplace's own repo. `skills`
@@ -91,6 +96,7 @@ async function run(argv, env, home) {
       "claude-home": { type: "string", multiple: true, default: [] },
       "codex-home": { type: "string", multiple: true, default: [] },
       "kiro-home": { type: "string", multiple: true, default: [] },
+      "pi-home": { type: "string", multiple: true, default: [] },
       catalog: { type: "string" },
       json: { type: "boolean", default: false },
     },
@@ -111,15 +117,16 @@ async function run(argv, env, home) {
     claudeHomes: values["claude-home"],
     codexHomes: values["codex-home"],
     kiroHomes: values["kiro-home"],
+    piHomes: values["pi-home"],
   });
   const catalog = values.catalog ? readJson(values.catalog) : null;
 
-  const secretChecks = settings.secrets.map((from) =>
+  const secretChecks = settings.secrets.map(({ harness, from }) =>
     check(
       from,
       false,
-      "its KIRO_HOME is a secret, which the installer cannot read, so it skipped that instance",
-      `${hint} with \`--kiro-home <dir>\`, naming the directory that KIRO_HOME holds`,
+      `its ${homeVariable(harness)} is a secret, which the installer cannot read, so it skipped that instance`,
+      `${hint} with \`--${harness}-home <dir>\`, naming the directory that ${homeVariable(harness)} holds`,
       true,
     ),
   );
@@ -169,7 +176,7 @@ function render({ command, version, source, settings, homes, sheet, failed, warn
     }
   };
   section(
-    `T3 settings: ${settings.path}${settings.error ? ` (${settings.error})` : `, ${settings.instances} Claude Code, Codex, Antigravity, or Kiro instances`}`,
+    `T3 settings: ${settings.path}${settings.error ? ` (${settings.error})` : `, ${settings.instances} Claude Code, Codex, Antigravity, Kiro, or Pi instances`}`,
     [],
     settings.checks,
   );

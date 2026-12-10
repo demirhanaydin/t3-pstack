@@ -30,11 +30,12 @@ export function readJson(path) {
 
 // A marketplace source as `{ key, label }`. The key is the same however the
 // source is written: a GitHub repository by its lowercased `owner/repo`, a
-// directory by its real path.
+// directory by its real path. tools/install/pi.mjs keys the entries of a Pi
+// agent dir's settings the same way.
 const GITHUB_URL = /^(?:https?:\/\/|ssh:\/\/git@|git@)github\.com[/:]([^/]+\/[^/]+?)(?:\.git)?\/?$/i;
-const github = (repo) => ({ key: `github:${repo.toLowerCase()}`, label: repo, repo });
-const gitUrl = (url) => (GITHUB_URL.test(url) ? { ...github(url.match(GITHUB_URL)[1]), label: url } : { key: `git:${url}`, label: url });
-const directory = (path) => ({ key: `local:${existsSync(path) ? realpathSync(path) : resolve(path)}`, label: path });
+export const github = (repo) => ({ key: `github:${repo.toLowerCase()}`, label: repo, repo });
+export const gitUrl = (url) => (GITHUB_URL.test(url) ? { ...github(url.match(GITHUB_URL)[1]), label: url } : { key: `git:${url}`, label: url });
+export const directory = (path) => ({ key: `local:${existsSync(path) ? realpathSync(path) : resolve(path)}`, label: path });
 
 // The GitHub repository npx fetched this installer from, so a fork's own
 // `npx -y github:<owner>/t3-pstack` installs from that fork with no --source.
@@ -92,14 +93,15 @@ export const trustedOnly = (sources, trusted) => sources.length > 0 && sources.e
 // any source but the trusted ones is not installed from, nor its hook trusted.
 // One from chhoumann/t3-pstack, on a run whose --source names another, is
 // still installed from, and the check warns that the run did not switch it.
-export function marketplaceCheck(sources, { source, trusted }, remove) {
+// The Pi doctor runs it on a package entry, so it names the check.
+export function marketplaceCheck(sources, { source, trusted }, remove, name = "marketplace") {
   const hint = installHint(source);
-  if (!sources.length) return check("marketplace", false, "none", hint);
+  if (!sources.length) return check(name, false, "none", hint);
   const labels = [...new Set(sources.map((s) => s.label))].join(", ");
   const foreign = sources.filter((s) => !trusted.has(s.key));
   if (foreign.length) {
     return check(
-      "marketplace",
+      name,
       false,
       `${labels}, which is neither ${HOME_REPO} nor --source`,
       `if you trust it, rerun with --source ${foreign[0].label}; otherwise ${remove}, then ${hint}`,
@@ -107,7 +109,7 @@ export function marketplaceCheck(sources, { source, trusted }, remove) {
   }
   const elsewhere = !sources.some((s) => s.key === source.key);
   return check(
-    "marketplace",
+    name,
     !elsewhere,
     elsewhere ? `${labels}, not --source ${source.label}` : labels,
     `to install from ${source.label}, ${remove}, then ${hint}`,
