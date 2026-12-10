@@ -1558,7 +1558,7 @@ describe("Pi", () => {
     const home = piHome();
     mkdirSync(home.dir, { recursive: true });
     writeFileSync(settingsOf(home), JSON.stringify({ enableAnalytics: false, deviceId: "d1", packages: ["npm:@example/pi-tools"] }, null, 2));
-    expect(installPi(home, piLocal)).toEqual([`installed ${shipped}`, `added ${checkout} to ${settingsOf(home)}`]);
+    expect(installPi(home, piLocal)).toEqual([`added ${checkout} to ${settingsOf(home)}`, "Pi loads it when a session next starts"]);
     // Pi writes two-space JSON with no final newline.
     expect(readFileSync(settingsOf(home), "utf8")).toBe(JSON.stringify({ enableAnalytics: false, deviceId: "d1", packages: ["npm:@example/pi-tools", checkout] }, null, 2));
     expect(installPi(home, piLocal)).toEqual([]);
@@ -1576,7 +1576,7 @@ describe("Pi", () => {
     const from = parseSource(dir, "/home/u");
     const context = { ...piContext, source: from, trusted: new Set([from.key]) };
     const home = piHome();
-    expect(installPi(home, context)).toEqual([`installed ${shipped}`, `added ${dir} to ${settingsOf(home)}`]);
+    expect(installPi(home, context)).toEqual([`added ${dir} to ${settingsOf(home)}`, "Pi loads it when a session next starts"]);
     expect(installPi(home, context)).toEqual([]);
     expect(JSON.parse(readFileSync(settingsOf(home), "utf8"))).toEqual({ packages: [dir] });
     expect(doctorPi(home, context)).toEqual([
@@ -1587,7 +1587,7 @@ describe("Pi", () => {
 
   test("records a GitHub repository as Pi spells it, in a settings.json an agent dir did not have yet", () => {
     const home = piHome();
-    expect(installPi(home, piContext)).toEqual([`installed ${shipped}`, `added git:github.com/chhoumann/t3-pstack to ${settingsOf(home)}`]);
+    expect(installPi(home, piContext)).toEqual(["added git:github.com/chhoumann/t3-pstack to " + settingsOf(home), "Pi loads it when a session next starts"]);
     expect(JSON.parse(readFileSync(settingsOf(home), "utf8"))).toEqual({ packages: ["git:github.com/chhoumann/t3-pstack"] });
   });
 
@@ -1756,8 +1756,8 @@ describe("Pi", () => {
     writeFileSync(join(bin, "pi"), "#!/bin/sh\n", { mode: 0o755 });
     const rows = (command) => run(command).sort((a, b) => a.dir.localeCompare(b.dir));
     expect(rows("install")).toMatchObject([
-      { dir: join(user, ".pi/agent"), from: ["default"], steps: [`installed ${shipped}`, `added ${checkout} to ${join(user, ".pi/agent/settings.json")}`] },
-      { dir: join(user, "pi"), from: ["--pi-home"], steps: [`installed ${shipped}`, `added ${checkout} to ${join(user, "pi/settings.json")}`] },
+      { dir: join(user, ".pi/agent"), from: ["default"], steps: [`added ${checkout} to ${join(user, ".pi/agent/settings.json")}`, "Pi loads it when a session next starts"] },
+      { dir: join(user, "pi"), from: ["--pi-home"], steps: [`added ${checkout} to ${join(user, "pi/settings.json")}`, "Pi loads it when a session next starts"] },
     ]);
     expect(rows("install").every((row) => row.checks.every((c) => c.ok))).toBe(true);
     expect(rows("update").map((row) => row.steps)).toEqual([[], []]);

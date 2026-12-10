@@ -148,7 +148,7 @@ const entriesOf = (settings, home) =>
 // this run trusts, which a local directory of any name may be.
 const oursAmong = (entries, trusted) => entries.filter(({ source }) => isT3Pstack(source) || trusted.has(source.key));
 
-export function installPi(home, { source, trusted, version }) {
+export function installPi(home, { source, trusted }) {
   const { settings } = readSettings(home);
   // A run never switches a source and never adds a second entry, so an entry
   // of this plugin from any source leaves the file alone, and doctor names it.
@@ -157,7 +157,8 @@ export function installPi(home, { source, trusted, version }) {
   mkdirSync(home.dir, { recursive: true });
   // Pi writes the file as two-space JSON with no final newline (dist/core/settings-manager.js).
   writeAtomic(settingsPath(home), JSON.stringify({ ...settings, packages: [...(settings.packages ?? []), added] }, null, 2));
-  return [`installed ${version}`, `added ${added} to ${settingsPath(home)}`];
+  // Nothing is installed yet: Pi clones a Git source, or reads a local one, when a session next starts.
+  return [`added ${added} to ${settingsPath(home)}`, "Pi loads it when a session next starts"];
 }
 
 const removeEach = (home, sources) => sources.map((source) => `pi --agent-dir ${home.dir} remove ${source.arg}`).join(", then ");

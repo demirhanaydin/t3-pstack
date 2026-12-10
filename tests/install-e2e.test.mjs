@@ -876,7 +876,7 @@ describe.skipIf(!enabled || !resolveCli("pi"))("the installer, on a Pi agent dir
       { dir: dirs()[1], from: ["T3 instance pi"] },
     ]);
     for (const [row, dir] of piRows(report).map((row, i) => [row, dirs()[i]])) {
-      expect(row.steps).toEqual([`installed ${version}`, `added ${checkout} to ${join(dir, "settings.json")}`]);
+      expect(row.steps).toEqual([`added ${checkout} to ${join(dir, "settings.json")}`, "Pi loads it when a session next starts"]);
       expect(failing(row.checks)).toEqual([]);
     }
   }, 300_000);
