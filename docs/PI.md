@@ -28,12 +28,14 @@ Every run used a temporary agent dir (`pi --agent-dir <tmp>`), a temporary `HOME
 | P1 | This repository as a Pi package | `pi install <dir>` loads its skills and its extension | measured, [section 2](#2-the-repository-as-a-pi-package) |
 | P2 | The routing text | Present as one section in a session T3 started with the hook on. Absent under an off sheet and outside T3 | measured, [section 6](#6-proof-on-real-sessions) |
 | P3 | How often the hook runs | Once per process, at the session's first run. A second run keeps the first text while the sheet changes under it | measured, [section 2](#2-the-repository-as-a-pi-package) |
-| K1 | The skill's name | `poteto-mode` for a package installed from a local path. Its command is `skill:poteto-mode` | measured, [section 3](#3-skills-names-and-collisions) |
-| K2 | The name for a Git-installed package | `pstack:poteto-mode` for a Git-installed pstack in a live T3 session. The cause was not found | spike, section 3 |
+| G1 | A Git source in a session | `pi install git:github.com/<owner>/t3-pstack@<branch>` clones the branch, and a T3 session gets the section with that clone's `plugins/pstack` as the plugin root | measured, [section 6](#6-proof-on-real-sessions) |
+| K1 | The skill's name | `poteto-mode` for a package installed from a local path and for one installed from Git. Its command is `skill:poteto-mode` | measured, [section 3](#3-skills-names-and-collisions) |
+| K2 | A prefix on a Git-installed pstack | `pstack:poteto-mode` in a live T3 session. The Git source is not the cause, and the cause was not found | spike, section 3 |
 | C1 | Two packages with a same-named skill | The first package's skill loads. The other is dropped, and rpc mode prints nothing | measured, section 3 |
 | F1 | How Pi writes settings.json | Two-space JSON with no final newline, each package a string | measured, section 2 |
 | R1 | A relative `PI_CODING_AGENT_DIR` | Pi resolves it from the directory the session starts in | measured, [section 5](#5-the-installer) |
 | U1 | `pi update --extensions` | Moves a clone to its branch head. Leaves a pinned ref where it is | source, section 5 |
+| I1 | `doctor` on a real clone | It reads the clone's version, and fails an entry this run does not trust with the `pi remove` command, naming the entry as written | measured, section 5 |
 
 ## 1. What T3 sets on a Pi process
 
@@ -65,7 +67,7 @@ Pi 1.8.0 reads a `CHANGELOG.md` at a package's root and shows its new entries af
 ## 3. Skills, names, and collisions
 
 - **Names.** For a package installed from a local path, the available-skills list in the request named the skill `poteto-mode`, at the path above (measured, K1). The skills also register slash commands, named `skill:<name>`: `get_commands` over rpc returned 69 commands, with `skill:poteto-mode` and `skill:poteto-help` among them, each with `source: "skill"` and `origin: "package"` (measured).
-- **The Git-installed name.** A live T3 session on a Git-installed pstack listed `pstack:poteto-mode` (spike, K2). The cause of the difference was not found. Pi 1.8.0's loader takes a skill's name from its frontmatter with no namespace (source: `dist/core/skills.js`). So no text in this repository promises a naming scheme. The routing text says "such as `poteto-mode`", and tells the chat to find the skill in the list it has.
+- **The prefix on a Git-installed pstack.** This repository installed from Git listed its skill as `poteto-mode` too (measured, section 6). A live T3 session on a Git-installed pstack listed `pstack:poteto-mode` (spike, K2). So the Git source is not the cause of that prefix, and the cause was not found. Pi 1.8.0's loader takes a skill's name from its frontmatter with no namespace (source: `dist/core/skills.js`). So no text in this repository promises a naming scheme. The routing text says "such as `poteto-mode`", and tells the chat to find the skill in the list it has.
 - **Collisions.** Two packages in one agent dir that hold a same-named skill: the request listed one `poteto-mode`, from the package listed first in `settings.json`, and the other package's skill of another name. Swapping the two entries moved `poteto-mode` to the other package (measured, C1). Nothing in the rpc output or on stderr named the collision. Pi keeps the first skill per name and records the rest as a `collision` diagnostic that rpc mode does not print (source: `dist/core/skills.js`). So another pstack package beside this one hides skills, and `doctor` warns of it.
 
 ## 4. The decision: why every subagent is `delegate_task`
@@ -96,6 +98,8 @@ A relative `PI_CODING_AGENT_DIR` is not ignored, as a relative `KIRO_HOME` is by
 
 The installer adds this run's source to `packages`, as `pi install` does: `git:github.com/<owner/repo>` for a GitHub source, the URL as given, and the absolute path for a directory. It never adds a second entry and never switches a source, and `doctor` reports each case with the `pi remove` command that moves it. A Git source is cloned by Pi into `<agent dir>/git/<host>/<owner>/<repo>` when a session next starts, and `doctor` reads the version there, or reports that Pi has not cloned it yet. `pi update --extensions` fetches a clone's branch and resets to its head, while a ref pinned with `@` stays where it is (source: `dist/core/package-manager.js` `installGit` and `getLocalGitUpdateTarget`, U1). A local source loads from its path as it is, so there the checkout itself must hold the `pi` key and `plugins/pstack/pi/index.ts`.
 
+On a real clone, `doctor` run with `--source demirhanaydin/t3-pstack` passed `package` and read `2.11.0` for `installed` (I1). Run with no `--source`, it failed `package` with `demirhanaydin/t3-pstack, which is neither chhoumann/t3-pstack nor --source`, and its fix named `pi --agent-dir <tmp> remove git:github.com/demirhanaydin/t3-pstack@pi-runtime`, the entry as written (measured).
+
 ## 6. Proof on real sessions
 
 `tests/pi-e2e.test.mjs` installs this checkout with `pi --agent-dir <tmp> install` and runs rpc sessions against the stand-in provider. With `T3_PSTACK_E2E=1` and `pi` on PATH it passed 5 of 5 on Pi 1.8.0, three times (measured):
@@ -110,12 +114,14 @@ The installer adds this run's source to `packages`, as `pi install` does: `git:g
 
 The same file's suite in `tests/install-e2e.test.mjs` runs the installer into an isolated `HOME` whose T3 settings hold a `pi` instance with `PI_CODING_AGENT_DIR`. Both agent dirs get the entry, a second install changes nothing, `doctor` passes, an entry for pstack-claude draws the warning, and a T3 session on the instance's agent dir gets the routing text.
 
+A Git source went through two sessions by hand, since the e2e installs from a local path (G1). `pi --agent-dir <tmp> install git:github.com/demirhanaydin/t3-pstack@pi-runtime` recorded the entry as written and cloned the branch to `<tmp>/git/github.com/demirhanaydin/t3-pstack`, with no ref in the path. The T3 session's request held the section, with that clone's `plugins/pstack` as the plugin root, and listed `poteto-mode` from it. The plain session's request held no section and listed the same skill. Both offered `read`, `bash`, `edit`, `write`, and nothing else.
+
 ## Not checked
 
 - Windows. The extension's PowerShell branch and the `pi` case of `session-start.ps1` run only in CI's Windows job (`tests/session-hook-windows.test.mjs`), and no Windows host ran Pi itself. On Linux, `tests/pi-extension.test.mjs` checks the arguments the extension hands `powershell.exe` against a stand-in.
 - A real model. Every session used the stand-in provider.
-- A Git-installed package in a session. The e2e installs from a local path. The `installed` check's clone paths and the ref behavior come from Pi's source (U1).
-- The name of a Git-installed package's skills (K2), and the empty `changelogPath` on a filesystem that folds case.
+- A Git source in the e2e. It installs from a local path, and the Git source above was checked by hand on a branch pinned with `@`. `pi update --extensions` on a clone (U1) was not run.
+- Why a Git-installed pstack lists its skill as `pstack:poteto-mode` (K2), and the empty `changelogPath` on a filesystem that folds case.
 - macOS and T3's desktop app.
 - Whether a T3 thread compacts its session in a way that drops the section. The text is one prompt section, as T3's own instructions are, and Pi diffs the sections at each run.
 - A `--agent-dir` inside a Pi instance's `launchArgs`. It overrides `PI_CODING_AGENT_DIR` (source: Pi's `docs/cli.md`), and neither T3's session lookup nor this installer reads it.
