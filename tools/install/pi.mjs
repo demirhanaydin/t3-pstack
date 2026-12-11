@@ -143,6 +143,10 @@ const names = (source) =>
 // carries. An npm package of the same name is not, since no installer adds it.
 export const isT3Pstack = (source) => source !== undefined && source.kind !== "npm" && names(source).includes(T3_PSTACK);
 
+// An entry in Pi's object form may load none of a package's skills, `skills: []`
+// (docs/packages.md), so it collides with no other package.
+const loadsSkills = (entry) => !(typeof entry === "object" && entry !== null && Array.isArray(entry.skills) && entry.skills.length === 0);
+
 const settingsPath = (home) => join(home.dir, "settings.json");
 
 // settings.json as Pi keeps it. A missing file is empty. Invalid JSON throws,
@@ -230,7 +234,7 @@ export function doctorPi(home, { source, trusted, hint, version }) {
   // entry of this plugin when they name a source that is not this run's.
   const untrusted = sources.filter((at) => !keys.has(at.key));
   const remove = removeEach(home, untrusted.length ? untrusted : sources);
-  const others = entries.filter(({ source: at }) => at !== ours[0]?.source && names(at).some((name) => PSTACK.has(name)));
+  const others = entries.filter(({ entry, source: at }) => loadsSkills(entry) && at !== ours[0]?.source && names(at).some((name) => PSTACK.has(name)));
   return [
     ...(home.ignored ? [ignoredCheck(home.ignored, hint)] : []),
     marketplaceCheck(sources, { source: runSource(source), trusted: keys }, remove, "package"),

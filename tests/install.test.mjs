@@ -1705,6 +1705,19 @@ describe("Pi", () => {
     ]);
   });
 
+  // Pi's object form can load none of a package's skills, so that entry collides with nothing.
+  test("doctor does not warn of a pstack package whose entry loads none of its skills", () => {
+    const home = piHome();
+    const quiet = { source: "git:github.com/michael-denyer/pstack-claude", extensions: [], skills: [] };
+    const loud = { source: "git:github.com/poteto/pstack", skills: ["skills/poteto-mode/*"] };
+    writeJson(settingsOf(home), { packages: [checkout, quiet] });
+    expect(doctorPi(home, piLocal).filter((c) => !c.ok)).toEqual([]);
+    writeJson(settingsOf(home), { packages: [checkout, quiet, loud] });
+    expect(doctorPi(home, piLocal).filter((c) => !c.ok).map(({ name, detail }) => [name, detail])).toEqual([
+      ["other pstack package", "git:github.com/poteto/pstack carries skills with the same names as t3-pstack's, and Pi keeps one skill per name"],
+    ]);
+  });
+
   test("doctor reads the version of Pi's clone of a Git source, and reports that Pi installs it at its next start until the clone exists", () => {
     const home = piHome();
     installPi(home, piContext);
