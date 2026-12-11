@@ -1,7 +1,7 @@
 {
   "name": "t3-pstack",
   "private": true,
-  "version": "2.11.0",
+  "version": "2.12.0",
   "pi": {
     "skills": ["./plugins/pstack/skills"],
     "extensions": ["./plugins/pstack/pi/index.ts"],
