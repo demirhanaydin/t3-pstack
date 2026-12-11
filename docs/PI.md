@@ -29,6 +29,7 @@ Every run used a temporary agent dir (`pi --agent-dir <tmp>`), a temporary `HOME
 | P2 | The routing text | Present as one section in a session T3 started with the hook on. Absent under an off sheet and outside T3 | measured, [section 6](#6-proof-on-real-sessions) |
 | P3 | How often the hook runs | Once per process, at the session's first run. A second run keeps the first text while the sheet changes under it | measured, [section 2](#2-the-repository-as-a-pi-package) |
 | G1 | A Git source in a session | `pi install git:github.com/<owner>/t3-pstack@<branch>` clones the branch, and a T3 session gets the section with that clone's `plugins/pstack` as the plugin root | measured, [section 6](#6-proof-on-real-sessions) |
+| G2 | A configured package with no clone | A session that starts on an agent dir holding only the entry clones the package before its first run, and that run's request holds the section | measured, section 6 |
 | K1 | The skill's name | `poteto-mode` for a package installed from a local path and for one installed from Git. Its command is `skill:poteto-mode` | measured, [section 3](#3-skills-names-and-collisions) |
 | K2 | A prefix on a Git-installed pstack | `pstack:poteto-mode` in a live T3 session. The Git source is not the cause, and the cause was not found | spike, section 3 |
 | C1 | Two packages with a same-named skill | The first package's skill loads. The other is dropped, and rpc mode prints nothing | measured, section 3 |
@@ -116,6 +117,8 @@ On a real clone, `doctor` run with `--source demirhanaydin/t3-pstack` passed `pa
 The same file's suite in `tests/install-e2e.test.mjs` runs the installer into an isolated `HOME` whose T3 settings hold a `pi` instance with `PI_CODING_AGENT_DIR`. Both agent dirs get the entry, a second install changes nothing, `doctor` passes, an entry for pstack-claude draws the warning, and a T3 session on the instance's agent dir gets the routing text.
 
 A Git source went through two sessions by hand, since the e2e installs from a local path (G1). `pi --agent-dir <tmp> install git:github.com/demirhanaydin/t3-pstack@pi-runtime` recorded the entry as written and cloned the branch to `<tmp>/git/github.com/demirhanaydin/t3-pstack`, with no ref in the path. The T3 session's request held the section, with that clone's `plugins/pstack` as the plugin root, and listed `poteto-mode` from it. The plain session's request held no section and listed the same skill. Both offered `read`, `bash`, `edit`, `write`, and nothing else.
+
+The installer leaves only an entry in `settings.json`, so the same two sessions ran on an agent dir that held the entry and no clone (G2). Pi 1.8.0 cloned the branch at the session's start, to `<tmp>/git/github.com/demirhanaydin/t3-pstack`, and ran `npm install` there. Within 40 seconds the clone held 747 files. The first run's request then held the section, with the mandate, the `delegate_task` rule, and the clone's `plugins/pstack` as the plugin root, and offered `read`, `bash`, `edit`, `write`, and nothing else.
 
 ## Not checked
 
