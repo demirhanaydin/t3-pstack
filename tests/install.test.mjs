@@ -1711,7 +1711,7 @@ describe("Pi", () => {
     const manifest = join(home.dir, "git/github.com/chhoumann/t3-pstack/package.json");
     expect(doctorPi(home, piContext)[1]).toEqual({ name: "installed", ok: true, detail: "chhoumann/t3-pstack: Pi installs the package at its next start" });
     writeJson(manifest, { name: "t3-pstack", version: "2.10.0" });
-    expect(doctorPi(home, piContext)[1]).toEqual({ name: "installed", ok: false, detail: "2.10.0, expected 2.11.0", fix: `\`pi --agent-dir ${home.dir} update --extensions\``, warn: true });
+    expect(doctorPi(home, piContext)[1]).toEqual({ name: "installed", ok: false, detail: `2.10.0, expected ${shipped}`, fix: `\`pi --agent-dir ${home.dir} update --extensions\``, warn: true });
     writeJson(manifest, { name: "t3-pstack", version: shipped });
     expect(doctorPi(home, piContext)[1]).toEqual({ name: "installed", ok: true, detail: shipped });
   });
@@ -1727,7 +1727,7 @@ describe("Pi", () => {
       {
         name: "installed",
         ok: false,
-        detail: "2.10.0 at v2.10.0, expected 2.11.0",
+        detail: `2.10.0 at v2.10.0, expected ${shipped}`,
         fix: `remove the pin with \`pi --agent-dir ${home.dir} remove git:github.com/chhoumann/t3-pstack@v2.10.0\`, then ${FIX}`,
         warn: true,
       },
